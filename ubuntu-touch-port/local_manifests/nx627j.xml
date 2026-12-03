@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="nubia" fetch="https://github.com" />
+
+  <project path="device/nubia/nx627j"
+           name="gesangtome/android_device_nubia_nx627j"
+           remote="nubia"
+           revision="lineage-17.1" />
+
+  <project path="kernel/nubia/sm8150"
+           name="gesangtome/android_kernel_nubia_sm8150"
+           remote="nubia"
+           revision="lineage-17.1" />
+</manifest>

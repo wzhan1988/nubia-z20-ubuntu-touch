@@ -1,0 +1,12 @@
+minimumLimaVersion: 2.0.0
+base:
+- template:_images/ubuntu-22.04
+- template:_default/mounts
+vmType: vz
+cpus: 4
+memory: 8GiB
+disk: 120GiB
+mounts:
+- location: /home/user/Downloads/Z20/ubuntu-touch-port
+  mountPoint: /mnt/ut-port
+  writable: true

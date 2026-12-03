@@ -1,0 +1,72 @@
+##########
+# UBports standalone-kernel deviceinfo for nubia Z20 (NX627J)
+# 参数来源（已实测核对，非猜测）：
+#   1) 设备树 BoardConfig.mk
+#   2) 手机 adb getprop / fastboot getvar
+#   3) 原厂 boot.img 头部解析（NX627J Android 9 全分区 dump）
+##########
+
+deviceinfo_name="nubia Z20"
+deviceinfo_manufacturer="nubia"
+deviceinfo_codename="nx627j"
+deviceinfo_arch="aarch64"
+
+deviceinfo_halium_version="11"
+deviceinfo_ubuntu_touch_release="24.04-2.x"
+
+##########
+# Kernel
+##########
+
+# 必须在虚拟机原生磁盘上编译：macOS 共享目录大小写不敏感，会丢失
+# xt_TCPMSS.c / xt_tcpmss.c 这类同名文件，导致内核编译失败
+deviceinfo_kernel_source="file:///home/user.guest/kernel-nx627j"
+deviceinfo_kernel_source_branch="lineage-17.1"
+deviceinfo_kernel_defconfig="sm8150-perf_defconfig halium.config"
+deviceinfo_kernel_clang_compile="true"
+
+# 与原厂 boot.img 完全一致的 cmdline（原厂无 console=tty0，此处按 Halium 需要追加）
+# 诊断版：去掉 video=vfb 参数，让 fbcon 绑定到 msm DRM 的 framebuffer 而不是虚拟 vfb，
+# 这样内核 panic 才能真的显示在屏幕上（本机无 UART，屏幕是唯一可见通道）
+deviceinfo_kernel_cmdline="console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0xa90000 androidboot.hardware=qcom androidboot.console=ttyMSM0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=2048 firmware_class.path=/vendor/firmware_mnt/image loop.max_part=7 androidboot.usbcontroller=a600000.dwc3 buildvariant=user androidboot.selinux=permissive console=tty0 systempart=/dev/disk/by-partlabel/system datapart=/dev/disk/by-partlabel/userdata"
+
+# 内核镜像名：真机 Android 11 的 boot.img 用「未压缩 Image」+ 独立 dtb 段（header v2）
+deviceinfo_kernel_image_name="Image"
+
+##########
+# Boot image（数值来自本机 Android 11 boot 分区 EDL 备份 backup/images/lun4/boot.bin）
+# 纠正：早期依据 Android 9 dump 得出 header v1 / 无 ramdisk 的结论是错的，
+#       真机为 header v2、ramdisk 9.1 MB、独立 dtb 段 4.2 MB
+##########
+
+deviceinfo_bootimg_header_version="2"
+
+# 真机 dtb（从 boot.bin 的 dtb 段抽出，16 个 FDT 条目），由 mkbootimg --dtb 写入
+deviceinfo_bootimg_prebuilt_dtb="nx627j-dtb-a11.bin"
+
+deviceinfo_flash_pagesize="4096"
+deviceinfo_flash_offset_base="0x00000000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x01000000"
+deviceinfo_flash_offset_second="0x00000000"
+deviceinfo_flash_offset_tags="0x00000100"
+deviceinfo_flash_offset_dtb="0x01f00000"
+
+deviceinfo_bootimg_os_version="11.0.0"
+deviceinfo_bootimg_os_patch_level="2022-02"
+
+# fastboot getvar partition-size:boot = 0x6000000 = 96 MiB
+deviceinfo_bootimg_partition_size="100663296"
+
+# 原厂 boot.img: dtb_size=0 / recovery_dtbo_size=0
+# dtb 不在独立段里，而是拼在内核 blob 尾部（SoC 级 dtb 表，按 msm-id 选择）
+# 板级差异由 dtbo 分区 overlay 提供 —— 刷机时绝对不要动 dtbo 分区
+
+##########
+# Rootfs
+##########
+
+# system: 0x140000000 = 5 GiB，静态分区（无 super、A-only）
+deviceinfo_system_partition_size="5000M"
+deviceinfo_rootfs_image_sector_size="4096"
+deviceinfo_use_overlaystore="true"

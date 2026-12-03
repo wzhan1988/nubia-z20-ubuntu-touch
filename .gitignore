@@ -1,0 +1,51 @@
+# ── 不入库：大体积二进制、分区备份、离线数据 ──────────────────────
+# 说明：本仓库只保存源码、脚本、文档与文本配置。
+# 现象：项目目录 59 GB，其中固件/备份/DDR dump 占绝大多数，不入库。
+
+# 分区与镜像备份
+ubuntu-touch-port/backup/
+ubuntu-touch-port/blobs_dump/
+
+# 固件（只保留 *.txt 的 cmdline 等文本）
+ubuntu-touch-port/firmware/*.img
+ubuntu-touch-port/firmware/*.bin
+ubuntu-touch-port/firmware/*.zip
+ubuntu-touch-port/firmware/dtbs/
+ubuntu-touch-port/firmware/out/
+ubuntu-touch-port/firmware/parts/
+
+# 编译产物与下载缓存
+ubuntu-touch-port/build-tools/
+ubuntu-touch-port/kernel-nx627j/
+ubuntu-touch-port/kernel-ztemt/
+ubuntu-touch-port/device_nubia_nx627j/
+ubuntu-touch-port/ref_oneplus7_halium10/
+
+# EDL 8 GB DDR dump 与工具链二进制
+ubuntu-touch-port/tools/edl-code/memory/
+ubuntu-touch-port/tools/bin/
+ubuntu-touch-port/tools/libexec/
+ubuntu-touch-port/tools/share/
+ubuntu-touch-port/tools/loaders.tar.gz
+
+# edl-code 内的第三方二进制（保留 py 源码）
+ubuntu-touch-port/tools/edl-code/Loaders/
+ubuntu-touch-port/tools/edl-code/Drivers/
+ubuntu-touch-port/tools/edl-code/fastpwn
+ubuntu-touch-port/tools/edl-code/fastpwn.exe
+
+# ── 通用忽略 ────────────────────────────────────────────────
+*.exe
+*.elf
+*.mbn
+*.7z
+*.img
+*.bin
+*.BIN
+*.tar.gz
+*.tgz
+*.zip
+*.log
+*.pyc
+__pycache__/
+.DS_Store
