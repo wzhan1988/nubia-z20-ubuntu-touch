@@ -74,10 +74,17 @@ static int nxk_watch(void *unused)
 	pr_info("NXK T ---- uninterruptible tasks ----\n");
 	show_state_filter(TASK_UNINTERRUPTIBLE);
 	pr_info("NXK T ---- dump end ----\n");
-	return 0;
+%(panic)s	return 0;
 }
 /* ────────────────────────────────────────────────────────────────── */
 '''
+
+# 第二个参数为 panic 时（K22）：转储结束后立刻 panic，把设备逼进 900e，
+# 这样 DDR 里的 printk 环形缓冲才能被 EDM 读出来（#11 已证明 panic → 看门狗 BITE → 900e）。
+WANT_PANIC = len(sys.argv) > 2 and sys.argv[2] == "panic"
+HEAD_CODE = HEAD_CODE % {"panic":
+    ('\tpr_info("NXK T ---- panic for 900e ----\\n");\n'
+     '\tpanic("NXK STALL before init");\n') if WANT_PANIC else ""}
 
 MAIN_EDITS = [
     # 1) 在 do_basic_setup() 之后：标记 + 起监视线程
@@ -171,7 +178,7 @@ need = ["NXK A after do_basic_setup", "NXK B console open", "NXK C sys_access",
         "NXK D entering prepare_namespace", "NXK E prepare_namespace returned",
         "NXK F kernel_init_freeable returned", "NXK G before async_synchronize_full",
         "NXK H async_synchronize_full done", "NXK I before free_initmem",
-        "NXK J free_initmem done", "nxk_watch", "show_workqueue_state",
+        "NXK J free_initmem done", "nxk_watch", "show_workqueue_state", "panic(\"NXK STALL before init\")",
         "show_state_filter"]
 missing = [n for n in need if n not in s]
 d = open(os.path.join(SRC, "init/do_mounts.c")).read()
