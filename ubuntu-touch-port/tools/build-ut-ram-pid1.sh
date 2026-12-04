@@ -101,7 +101,7 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
-if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root || $5 == ffs-ufs-status ]]; then
+if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root || $5 == ffs-root-binder || $5 == ffs-ufs-status ]]; then
     # Keep the default archive byte-identical. Change only the opt-in path.
     sed -i '/^# Optional hardware secondary signal/i\
 if /bin/ut-ffs-start; then exit 0; fi\n\
@@ -146,8 +146,64 @@ fi
 printf 'NX627J-UT-UFS-CMD-%s-BLK-%s-UFS-%s\n' "$param" "$blk" "$ufs"
 STATUS
     fi
-    if [[ $5 == ffs-root ]]; then
+    if [[ $5 == ffs-root || $5 == ffs-root-binder ]]; then
         flags+=(-DUT_ROOT -DUT_DIAG)
+        if [[ $5 == ffs-root-binder ]]; then
+            install -m 0755 /dev/stdin "$root/bin/ut-binder-check" <<'BINDER'
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+for disk in /sys/block/*; do
+    case "${disk##*/}" in loop[0-9]*|ram[0-9]*|zram[0-9]*) ;; *) echo 'BINDER-FAIL physical block device'; exit 1 ;; esac
+done
+[ -c /dev/binder ] || { echo 'BINDER-FAIL no native /dev/binder'; exit 1; }
+cd /run
+mkdir -p ut-binder/root ut-binder/apex/com.android.runtime ut-binder/lxc
+p=/run/ut-binder
+img=/var/lib/lxc/android/android-rootfs.img
+printf '%s  %s\n' fb872053f8a78035a69f654dfe9c1ed200a6247791465e5d8c8968b4683315a2 "$img" | sha256sum -c
+mount -t ext4 -o loop,ro,noload "$img" "$p/root"
+trap 'umount "$p/apex/com.android.runtime" 2>/dev/null || :; umount -d "$p/root"' EXIT
+mount --bind "$p/root/system/apex/com.android.runtime" "$p/apex/com.android.runtime"
+mount -o remount,bind,ro "$p/apex/com.android.runtime"
+cat >"$p/config" <<'CFG'
+lxc.rootfs.path = dir:/run/ut-binder/root
+lxc.net.0.type = empty
+lxc.apparmor.profile = unchanged
+lxc.console.path = none
+lxc.pty.max = 0
+lxc.mount.entry = tmpfs dev tmpfs rw,nosuid,size=8m 0 0
+lxc.mount.entry = /run/ut-binder-busybox dev/busybox none bind,ro,create=file 0 0
+lxc.mount.entry = /dev/binder dev/binder none bind,create=file 0 0
+lxc.mount.entry = /run/ut-binder/apex apex none rbind,ro 0 0
+lxc.mount.entry = tmpfs data tmpfs rw,nosuid,nodev,noexec,size=8m 0 0
+lxc.mount.auto = proc:mixed
+CFG
+timeout -k 3 22 lxc-start -P "$p/lxc" -n ut-binder -f "$p/config" -F -- /dev/busybox sh -ec '
+export LD_LIBRARY_PATH=/system/lib64:/apex/com.android.runtime/lib64/bionic
+/system/bin/servicemanager & m=$!
+trap "kill $m 2>/dev/null || :; wait $m 2>/dev/null || :" EXIT
+for try in 1 2 3 4 5; do
+    kill -0 "$m" || exit 1
+    if /system/bin/service list >/data/list 2>/data/error &&
+        /dev/busybox grep -Fq "manager: [android.os.IServiceManager]" /data/list; then
+        /dev/busybox cat /data/list
+        /system/bin/service check ut.diagnostic.nonexistent >/data/check
+        /dev/busybox cat /data/check
+        /dev/busybox grep -Fxq "Service ut.diagnostic.nonexistent: not found" /data/check
+        kill -0 "$m"
+        echo NX627J-UT-BINDER-IPC-OK
+        exit 0
+    fi
+    /dev/busybox sleep 1
+done
+/dev/busybox cat /data/error >&2
+exit 1' >"$p/probe.log" 2>&1 || :
+cat "$p/probe.log"
+grep -Fxq NX627J-UT-BINDER-IPC-OK "$p/probe.log"
+BINDER
+        fi
         touch "$root/etc/ut-ffs-root"
         sed -i '/^exec \/lib\/systemd\/systemd/i exec /bin/ut-root-handoff' "$root/init"
         install -m 0755 /dev/stdin "$root/bin/ut-root-handoff" <<'ROOT'
@@ -176,6 +232,10 @@ done
 "$B" grep -qx VARIANT_ID=touch /newroot/usr/lib/os-release || fail identity
 "$B" rm /run/ut-image/root.squashfs /run/ut-image/verified || fail unlink
 printf 'squashfs=verified,ro\n' >/run/ut-stream-root-stage || fail marker
+if [ -x /bin/ut-binder-check ]; then
+    "$B" cp /bin/ut-binder-check /run/ut-binder-check || fail binder-script
+    "$B" cp /bin/busybox /run/ut-binder-busybox || fail binder-busybox
+fi
 "$B" mkdir -p /run/systemd/system/ut-full-root-check.service.d || fail unit
 # The original acceptance check must succeed before it emits the USB reply.
 "$B" cat >/run/ut-root-report <<'REPORT'
@@ -199,6 +259,14 @@ umask 077
         printf '%s: ' "$unit"; systemctl show -p ActiveState --value "$unit" || true
     done
 } >/run/ut-diag-halium
+if [ -x /run/ut-binder-check ]; then
+    if /bin/sh /run/ut-binder-check >/run/ut-binder-result 2>&1; then
+        printf 'binder_check=passed\n' >>/run/ut-diag-halium
+    else
+        printf 'binder_check=failed\n' >>/run/ut-diag-halium
+    fi
+    tail -c 3000 /run/ut-binder-result >>/run/ut-diag-halium
+fi
 printf 'NX627J-UT-FULL-ROOT-OK\n' >/run/ut-root-result.tmp
 mv /run/ut-root-result.tmp /run/ut-root-result
 REPORT
