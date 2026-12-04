@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 import struct
 import sys
+import uuid
 
 
 def busybox_from(archive):
@@ -83,7 +84,7 @@ def build(elf):
 HALIUM_SHA256 = 'da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e'
 
 
-def halium_checkpoint(compressed, *, after_udev=False):
+def halium_checkpoint(compressed, *, after_udev=False, otg_uuid=None):
     if hashlib.sha256(compressed).hexdigest() != HALIUM_SHA256:
         raise SystemExit('Unaudited Halium archive: review the init prefix before updating the hash')
     archive = gzip.decompress(compressed)
@@ -151,6 +152,61 @@ fi
 while :; do /bin/busybox sleep 60; done
 '''
                 setup = setup.replace(label, b'NX627J-UDEV-BEFORE-TOP')
+            if otg_uuid is not None:
+                # USB host and gadget cannot share the same port. Probe USB storage
+                # first; ask the operator to reconnect to the Mac for the result.
+                setup = setup.replace(b'NX627J-UDEV-BEFORE-TOP', b'NX627J-OTG-@RESULT@')
+                checks = b'''
+check_external_root() (
+    B=/bin/busybox
+    n=0
+    dev=
+    while [ "$n" -lt 75 ]; do
+        for entry in /sys/class/block/*; do
+            path=$($B readlink -f "$entry") || continue
+            case "$path" in */usb[0-9]*/*) ;; *) continue ;; esac
+            candidate=/dev/${entry##*/}
+            [ -b "$candidate" ] || continue
+            [ "$(/sbin/blkid -p -s UUID -o value "$candidate")" = @UUID@ ] || continue
+            [ "$(/sbin/blkid -p -s TYPE -o value "$candidate")" = ext4 ] || continue
+            dev=$candidate
+            break 2
+        done
+        n=$((n + 1))
+        $B sleep 1
+    done
+    [ -n "$dev" ] || exit 2
+    $B mkdir -p /run/otg-root || exit 3
+    $B mount -t ext4 -o ro,noload,nodev,nosuid "$dev" /run/otg-root || exit 3
+    if $B timeout 10 $B chroot /run/otg-root /lib/systemd/systemd --version > /run/otg-version 2>&1 &&
+       $B grep -q '^systemd [0-9]' /run/otg-version; then
+        result=0
+    else
+        result=4
+    fi
+    $B umount /run/otg-root || exit 5
+    exit "$result"
+)
+check_external_root
+case $? in
+    0) result=SYSTEMD-VERSION ;; 2) result=NO-ROOT ;; 3) result=MOUNT-FAIL ;;
+    4) result=SYSTEMD-FAIL ;; *) result=UNMOUNT-FAIL ;;
+esac
+# A failed bind can leave partial gadget state. Discard only our own config.
+clear_probe() (
+    cd /sys/kernel/config/usb_gadget/nx627j_initramfs || exit 0
+    printf '\\n' > UDC 2>/dev/null
+    /bin/busybox rm -f configs/c.1/rndis.usb0
+    /bin/busybox rmdir configs/c.1/strings/0x409 configs/c.1 functions/rndis.usb0 strings/0x409
+    cd .. || exit 1
+    /bin/busybox rmdir nx627j_initramfs
+)
+until setup; do clear_probe; /bin/busybox sleep 2; done
+while :; do /bin/busybox sleep 60; done
+'''.replace(b'@UUID@', otg_uuid.encode('ascii'))
+                setup = setup.replace(b'@RESULT@', b'${result}')
+                setup = setup.replace(b'$B mount -t configfs configfs /sys/kernel/config || return 1',
+                                      b'[ -d /sys/kernel/config/usb_gadget ] || $B mount -t configfs configfs /sys/kernel/config || return 1')
             data = prefix + b'\n' + setup + b'\n' + checks
             head = head[:54] + f'{len(data):08x}'.encode() + head[62:]
             return gzip.compress(archive[:i] + head + archive[i + 110:start]
@@ -164,12 +220,15 @@ if __name__ == '__main__':
     stage = parser.add_mutually_exclusive_group()
     stage.add_argument('--halium-pretop', action='store_true', help='stop the audited Halium init before init-top')
     stage.add_argument('--halium-udev', action='store_true', help='stop after init-top, before loading modules or mounting root')
+    stage.add_argument('--otg-root-uuid', type=uuid.UUID, help='probe a specific USB ext4 root and execute systemd --version')
     parser.add_argument('source', type=Path)
     parser.add_argument('target', type=Path)
     args = parser.parse_args()
     compressed = args.source.read_bytes()
-    image = (halium_checkpoint(compressed, after_udev=args.halium_udev)
-             if args.halium_pretop or args.halium_udev
+    root_uuid = str(args.otg_root_uuid) if args.otg_root_uuid else None
+    image = (halium_checkpoint(compressed, after_udev=args.halium_udev or root_uuid is not None,
+                               otg_uuid=root_uuid)
+             if args.halium_pretop or args.halium_udev or root_uuid is not None
              else build(busybox_from(gzip.decompress(compressed))))
     with args.target.open('xb') as output:
         output.write(image)
