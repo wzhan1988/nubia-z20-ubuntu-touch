@@ -3,6 +3,53 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef UT_STREAM
+#include <openssl/evp.h>
+#define STREAM_BYTES (8u * 1024u * 1024u)
+
+static int stream_probe(libusb_device_handle *target, int out, int in, int corrupt)
+{
+    static unsigned char data[STREAM_BYTES];
+    unsigned char expected[32], header[32], reply[33];
+    FILE *entropy = fopen("/dev/urandom", "rb");
+    size_t size = entropy ? fread(data, 1, sizeof data, entropy) : 0;
+    if (entropy) fclose(entropy);
+    unsigned int digest_size = 0;
+    if (size != sizeof data || !EVP_Digest(data, size, expected, &digest_size, EVP_sha256(), NULL) || digest_size != 32)
+        return 1;
+    memcpy(header, expected, sizeof header);
+    if (corrupt) {
+        data[0] ^= 1;
+        if (!EVP_Digest(data, size, expected, &digest_size, EVP_sha256(), NULL) || digest_size != 32)
+            return 1;
+    }
+    int n = 0;
+    int e = libusb_bulk_transfer(target, out, header, sizeof header, &n, 5000);
+    if (e || n != sizeof header) {
+        fprintf(stderr, "Stream header OUT: %s (%d bytes)\n", libusb_error_name(e), n);
+        return 1;
+    }
+    for (size_t pos = 0; pos < size; pos += 65536) {
+        n = 0;
+        e = libusb_bulk_transfer(target, out, data + pos, 65536, &n, 5000);
+        if (e || n != 65536) {
+            fprintf(stderr, "Stream OUT at %zu: %s (%d bytes)\n", pos, libusb_error_name(e), n);
+            return 1;
+        }
+    }
+    n = 0;
+    e = libusb_bulk_transfer(target, in, reply, sizeof reply, &n, 10000);
+    if (e || n != sizeof reply || reply[0] != corrupt || memcmp(reply + 1, expected, 32)) {
+        fprintf(stderr, "Stream device digest/status: %s (%d bytes)\n", libusb_error_name(e), n);
+        return 1;
+    }
+    printf("NX627J-UT-FFS-STREAM-%s bytes=%zu sha256=", corrupt ? "REJECT-OK" : "OK", size);
+    for (size_t i = 0; i < sizeof expected; ++i) printf("%02x", expected[i]);
+    putchar('\n');
+    return 0;
+}
+#endif
+
 int main(void)
 {
     libusb_context *ctx = NULL;
@@ -28,7 +75,11 @@ int main(void)
         unsigned char serial[128];
         int n = libusb_get_string_descriptor_ascii(h, d.iSerialNumber, serial, sizeof serial);
         if (n < 0) fprintf(stderr, "Read probe serial: %s\n", libusb_error_name(n));
+#ifdef UT_STREAM
+        static const char tag[] = "NX627J-UT-FFS-STREAM";
+#else
         static const char tag[] = "NX627J-UT-PID1-FFS";
+#endif
         if (n == sizeof tag - 1 && !memcmp(serial, tag, sizeof tag - 1)) {
             ++matches;
             if (!target) { target = h; continue; }
@@ -61,6 +112,10 @@ int main(void)
     if (iface < 0 || in < 0 || out < 0) { fputs("Unexpected USB interface layout\n", stderr); goto done; }
     error = libusb_claim_interface(target, iface);
     if (error) { fprintf(stderr, "Claim USB interface: %s\n", libusb_error_name(error)); goto done; }
+#ifdef UT_STREAM
+    rc = stream_probe(target, out, in, 0);
+    if (!rc) rc = stream_probe(target, out, in, 1);
+#else
     unsigned char challenge[32], reply[32];
     FILE *entropy = fopen("/dev/urandom", "rb");
     int n = entropy ? (int)fread(challenge, 1, sizeof challenge, entropy) : 0;
@@ -77,6 +132,7 @@ int main(void)
     puts("NX627J-UT-FFS-ROUNDTRIP-OK bytes=32");
     rc = 0;
 release:
+#endif
     libusb_release_interface(target, iface);
 done:
     if (target) libusb_close(target);

@@ -101,12 +101,18 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
-if [[ $5 == ffs ]]; then
+if [[ $5 == ffs || $5 == ffs-stream ]]; then
     # Keep the default archive byte-identical. Change only the opt-in path.
     sed -i '/^# Optional hardware secondary signal/i\
 if /bin/ut-ffs-start; then exit 0; fi\n\
 printf "NX627J-UT-FFS-FAILED; trying baseline\\\\n"' "$root/bin/ut-ram-check"
-    gcc -static -O2 -Wall -Wextra -Werror "$4/ut-ffs-echo.c" -o "$root/bin/ut-ffs-echo"
+    flags=() libs=()
+    if [[ $5 == ffs-stream ]]; then
+        flags=(-DUT_STREAM)
+        libs=(-lcrypto -ldl -pthread)
+        touch "$root/etc/ut-ffs-stream"
+    fi
+    gcc -static -O2 -Wall -Wextra -Werror "${flags[@]}" "$4/ut-ffs-echo.c" -o "$root/bin/ut-ffs-echo" "${libs[@]}"
     install -m 0755 /dev/stdin "$root/bin/ut-ffs-start" <<'FFS'
 #!/bin/busybox sh
 B=/bin/busybox
@@ -131,9 +137,11 @@ cleanup() {
 trap 'cleanup "$?"' EXIT
 "$B" mkdir "$g" && cd "$g" || exit 1
 printf 0x0525 > idVendor && printf 0xa4a3 > idProduct &&
-"$B" mkdir -p strings/0x409 configs/c.1 functions/ffs.utprobe /dev/ut-ffs &&
-printf NX627J-UT-PID1-FFS > strings/0x409/product &&
-printf NX627J-UT-PID1-FFS > strings/0x409/serialnumber || exit 1
+"$B" mkdir -p strings/0x409 configs/c.1 functions/ffs.utprobe /dev/ut-ffs || exit 1
+tag=NX627J-UT-PID1-FFS
+[ ! -f /etc/ut-ffs-stream ] || tag=NX627J-UT-FFS-STREAM
+printf '%s' "$tag" > strings/0x409/product &&
+printf '%s' "$tag" > strings/0x409/serialnumber || exit 1
 stage=MOUNT
 "$B" mount -t functionfs utprobe /dev/ut-ffs || exit 1
 /bin/ut-ffs-echo &

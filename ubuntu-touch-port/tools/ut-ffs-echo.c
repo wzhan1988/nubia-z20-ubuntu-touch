@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef UT_STREAM
+#include <openssl/evp.h>
+#define STREAM_BYTES (8u * 1024u * 1024u)
+#endif
 
 struct endpoints {
     struct usb_interface_descriptor interface;
@@ -82,9 +86,44 @@ static int echo_one(int input, int output)
     return send_record(output, data, sizeof data);
 }
 
+#ifdef UT_STREAM
+static int receive_exact(int fd, unsigned char *p, size_t size)
+{
+    while (size) {
+        ssize_t n = read(fd, p, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        p += n;
+        size -= (size_t)n;
+    }
+    return 0;
+}
+
+/* Fixed-size synthetic probe: digest header, 8 MiB payload, then status + digest. */
+static int stream_one(int input, int output)
+{
+    static unsigned char chunk[65536];
+    unsigned char expected[32], reply[33];
+    if (receive_exact(input, expected, sizeof expected)) return -1;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    int ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
+    for (size_t n = 0; ok && n < STREAM_BYTES; n += sizeof chunk)
+        ok = !receive_exact(input, chunk, sizeof chunk) && EVP_DigestUpdate(ctx, chunk, sizeof chunk);
+    unsigned int digest_size = 0;
+    if (ok) ok = EVP_DigestFinal_ex(ctx, reply + 1, &digest_size) && digest_size == 32;
+    EVP_MD_CTX_free(ctx);
+    if (!ok) return -1;
+    reply[0] = memcmp(expected, reply + 1, 32) != 0;
+    return send_record(output, reply, sizeof reply);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--pipe-test")) return echo_one(0, 1) != 0;
+#ifdef UT_STREAM
+    if (argc == 2 && !strcmp(argv[1], "--stream-test")) return stream_one(0, 1) != 0;
+#endif
     if (argc == 2 && !strcmp(argv[1], "--descriptor-test")) return register_ffs(1);
     if (argc != 1) return 2;
     int control = open("/dev/ut-ffs/ep0", O_RDWR);
@@ -101,8 +140,12 @@ int main(int argc, char **argv)
         if (n < 0 && errno == EINTR) continue;
         if (n != sizeof event) { perror("FFS control"); return 1; }
         if (event.type == FUNCTIONFS_ENABLE) {
+#ifdef UT_STREAM
+            while (!stream_one(out, in)) { }
+#else
             if (echo_one(out, in)) perror("FFS echo");
             else fputs("NX627J-UT-FFS-ECHO-OK\n", stderr);
+#endif
         } else if (event.type == FUNCTIONFS_SETUP) {
             /* Stall requests the probe doesn't implement. */
             char byte = 0;
