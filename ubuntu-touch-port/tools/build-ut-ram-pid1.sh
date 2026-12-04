@@ -14,7 +14,7 @@ out=$(realpath -m "$3")
 [[ $(sha256sum "$image" | cut -d ' ' -f1) == eda62a07776bce59e05e2e77294a852b0054b46050e11c706d2a8d481c4654a6 ]]
 [[ $(sha256sum "$halium" | cut -d ' ' -f1) == da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e ]]
 tools=$(dirname "$(realpath "$0")")
-unshare --mount --propagation private --net bash -s -- "$image" "$halium" "$out" "$tools" <<'BUILD'
+unshare --mount --propagation private --net bash -s -- "$image" "$halium" "$out" "$tools" "${USB_LINK_PROBE:-0}" <<'BUILD'
 set -euo pipefail
 umask 022
 work=$(mktemp -d)
@@ -99,6 +99,39 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
+if [[ $5 == 1 ]]; then
+    gcc -static -O2 -Wall -Wextra -Werror "$4/ut-usb-echo.c" -o "$root/bin/ut-usb-echo"
+    install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'NCM'
+#!/bin/busybox sh
+B=/bin/busybox
+[ "$("$B" readlink /proc/1/exe)" = /lib/systemd/systemd ] || exit 1
+"$B" mount -t configfs configfs /sys/kernel/config || exit 1
+g=/sys/kernel/config/usb_gadget/ut_usb_link
+"$B" mkdir "$g" && cd "$g" || exit 1
+printf 0x0525 > idVendor && printf 0xa4a1 > idProduct &&
+"$B" mkdir -p strings/0x409 configs/c.1 functions/ncm.usb0 &&
+printf NX627J-UT-NCM > strings/0x409/product &&
+printf NX627J-UT-NCM > strings/0x409/serialnumber &&
+printf 02:4e:58:62:71:01 > functions/ncm.usb0/host_addr &&
+printf 02:4e:58:62:71:02 > functions/ncm.usb0/dev_addr &&
+"$B" ln -s functions/ncm.usb0 configs/c.1/ || exit 1
+bound=0
+for u in /sys/class/udc/*; do
+    if [ -e "$u" ] && printf '%s' "${u##*/}" > UDC; then bound=1; break; fi
+done
+[ "$bound" = 1 ] || exit 1
+n=0
+while [ "$n" -lt 10 ]; do
+    iface=$("$B" cat functions/ncm.usb0/ifname 2>/dev/null)
+    if [ -n "$iface" ] && "$B" ifconfig "$iface" 192.168.247.2 netmask 255.255.255.252 up; then
+        exec /bin/ut-usb-echo
+    fi
+    n=$((n+1))
+    "$B" sleep 1
+done
+exit 1
+NCM
+fi
 find "$root" -exec touch -h -d @0 {} +
 (cd "$root"; find . -print0 | sort -z | cpio --quiet --null --reproducible -o -H newc --owner=0:0 | gzip -n -9) > "$work/ramdisk.gz"
 # Write only after the full archive is available, and never overwrite a result.
