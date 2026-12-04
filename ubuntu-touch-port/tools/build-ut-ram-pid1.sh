@@ -101,7 +101,7 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
-if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root ]]; then
+if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root || $5 == ffs-ufs-status ]]; then
     # Keep the default archive byte-identical. Change only the opt-in path.
     sed -i '/^# Optional hardware secondary signal/i\
 if /bin/ut-ffs-start; then exit 0; fi\n\
@@ -111,6 +111,40 @@ printf "NX627J-UT-FFS-FAILED; trying baseline\\\\n"' "$root/bin/ut-ram-check"
         flags=(-DUT_STREAM)
         libs=(-lcrypto -ldl -pthread)
         touch "$root/etc/ut-ffs-stream"
+    fi
+    if [[ $5 == ffs-ufs-status ]]; then
+        install -m 0755 /dev/stdin "$root/bin/ut-ufs-status" <<'STATUS'
+#!/bin/busybox sh
+# Optional paths allow isolated fixtures. Production reads proc/sys only.
+cmd=${1:-/proc/cmdline}
+blocks=${2:-/sys/block}
+fs=${3:-/sys/bus/platform/devices}
+param=UNKNOWN
+if IFS= read -r line < "$cmd"; then
+    param=MISSING
+    case " $line " in
+        *' initcall_blacklist=msm_drm_register,ufs_qcom_pltform_init '*) param=EXACT ;;
+    esac
+fi
+blk=UNKNOWN
+if [ -d "$blocks" ]; then
+    blk=NO
+    for d in "$blocks"/*; do
+        [ -e "$d" ] || continue
+        case "${d##*/}" in loop[0-9]*|ram[0-9]*|zram[0-9]*) ;; *) blk=YES ;; esac
+    done
+fi
+ufs=UNKNOWN
+if [ -d "$fs" ]; then
+    ufs=ABSENT
+    for d in "$fs"/*.ufshc; do
+        [ -d "$d" ] || continue
+        [ "$ufs" = BOUND ] || ufs=UNBOUND
+        [ ! -L "$d/driver" ] || ufs=BOUND
+    done
+fi
+printf 'NX627J-UT-UFS-CMD-%s-BLK-%s-UFS-%s\n' "$param" "$blk" "$ufs"
+STATUS
     fi
     if [[ $5 == ffs-root ]]; then
         flags+=(-DUT_ROOT)
@@ -180,7 +214,12 @@ printf 0x0525 > idVendor && printf 0xa4a3 > idProduct &&
 tag=NX627J-UT-PID1-FFS
 [ ! -f /etc/ut-ffs-stream ] || tag=NX627J-UT-FFS-STREAM
 [ ! -f /etc/ut-ffs-root ] || tag=NX627J-UT-FFS-ROOT
-printf '%s' "$tag" > strings/0x409/product &&
+product=$tag
+if [ -x /bin/ut-ufs-status ]; then
+    product=$(/bin/ut-ufs-status) || exit 1
+    printf '%s\n' "$product"
+fi
+printf '%s' "$product" > strings/0x409/product &&
 printf '%s' "$tag" > strings/0x409/serialnumber || exit 1
 stage=MOUNT
 "$B" mount -t functionfs utprobe /dev/ut-ffs || exit 1
