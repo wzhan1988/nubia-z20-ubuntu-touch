@@ -22,11 +22,21 @@ def load_exports(path):
     return exports
 
 
-def inspect(path, exports):
+def load_layout(path, nm):
+    matches = [fields[0] for line in run(nm, str(path.resolve())).splitlines()
+               if len(fields := line.split()) == 3 and fields[1:] == ['A', '__crc_module_layout']]
+    if len(matches) != 1:
+        raise ValueError('expected exactly one absolute __crc_module_layout symbol')
+    return {'module_layout': {(int(matches[0], 16), 'kernel/module.o')}}
+
+
+def inspect(path, exports, layout_only=False):
     counts = dict(matched=0, mismatched=0, missing=0, ambiguous=0)
     problems = []
     for line in run('modprobe', '--show-modversions', str(path.resolve())).splitlines():
         crc, symbol = line.split()
+        if layout_only and symbol != 'module_layout':
+            continue
         required = int(crc, 16)
         candidates = sorted(exports.get(symbol, ()))
         values = {c[0] for c in candidates}
@@ -47,17 +57,21 @@ def inspect(path, exports):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('symvers', type=Path)
+    parser.add_argument('symvers', type=Path, help='Module.symvers, or kernel/module.o with --layout-only')
     parser.add_argument('modules', type=Path)
+    parser.add_argument('--layout-only', action='store_true',
+                        help='screen an ARM64 module.o before a complete kernel build')
+    parser.add_argument('--nm', default='aarch64-linux-gnu-nm', help='nm for --layout-only')
     parser.add_argument('--require-crc-match', action='store_true',
                         help='exit 1 unless every module has a unique CRC match')
     args = parser.parse_args()
-    exports = load_exports(args.symvers)
+    exports = load_layout(args.symvers, args.nm) if args.layout_only else load_exports(args.symvers)
     paths = sorted(args.modules.glob('*.ko'))
     if not paths:
         parser.error('no .ko files in module directory')
-    rows = [inspect(p, exports) for p in paths]
-    print(json.dumps(dict(note='Missing means absent from the candidate build exports, including exports of stock sibling modules not built in this candidate. CRC match does not demonstrate signature trust or loadability.', modules=rows), indent=2))
+    rows = [inspect(p, exports, args.layout_only) for p in paths]
+    scope = 'module_layout only' if args.layout_only else 'Module.symvers exports'
+    print(json.dumps(dict(scope=scope, note='Missing means absent from the candidate build exports, including exports of stock sibling modules not built in this candidate. CRC match does not demonstrate signature trust or loadability.', modules=rows), indent=2))
     if args.require_crc_match and any(row['verdict'] != 'crc-only-match' for row in rows):
         raise SystemExit(1)
 
