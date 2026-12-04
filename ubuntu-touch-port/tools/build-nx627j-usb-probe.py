@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build a storage-independent diagnostic initramfs from the cached static BusyBox."""
+import argparse
 import gzip
+import hashlib
 from pathlib import Path
 import stat
 import struct
@@ -78,7 +80,54 @@ def build(elf):
     return gzip.compress(archive, mtime=0)
 
 
+HALIUM_SHA256 = 'da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e'
+
+
+def halium_checkpoint(compressed):
+    if hashlib.sha256(compressed).hexdigest() != HALIUM_SHA256:
+        raise SystemExit('Unaudited Halium archive: review the init prefix before updating the hash')
+    archive = gzip.decompress(compressed)
+    i = 0
+    while archive[i:i + 6] == b'070701':
+        head = archive[i:i + 110]
+        size, namesize = (int(head[p:p + 8], 16) for p in (54, 94))
+        name = archive[i + 110:i + 109 + namesize]
+        start = (i + 110 + namesize + 3) & ~3
+        end = (start + size + 3) & ~3
+        if name == b'init':
+            original = archive[start:start + size]
+            boundary = b'\nmaybe_break top\n'
+            if original.count(boundary) != 1:
+                raise SystemExit('Cannot locate pre-init-top checkpoint')
+            prefix = original.split(boundary, 1)[0]
+            # Halium has already mounted proc/sysfs. Never reach udev or storage hooks.
+            setup = INIT.split(b'\n', 1)[1].split(b'\nsetup\n', 1)[0]
+            setup = b'\n'.join(line for line in setup.splitlines()
+                               if b'mount -t proc ' not in line and b'mount -t sysfs ' not in line)
+            setup = setup.replace(b'NX627J-INITRAMFS-ONLY', b'NX627J-HALIUM-PRETOP')
+            checks = b'''
+if [ "$BOOT" = halium ] && [ -d /sys/class/udc ] &&
+   [ -r /proc/cmdline ] && [ -d /run/initramfs ]; then
+    setup
+fi
+while :; do /bin/busybox sleep 60; done
+'''
+            data = prefix + b'\n' + setup + b'\n' + checks
+            head = head[:54] + f'{len(data):08x}'.encode() + head[62:]
+            return gzip.compress(archive[:i] + head + archive[i + 110:start]
+                                 + data + b'\0' * (-len(data) % 4) + archive[end:], mtime=0)
+        i = end
+    raise SystemExit('No regular /init entry in audited archive')
+
+
 if __name__ == '__main__':
-    source, target = map(Path, sys.argv[1:])
-    with target.open('xb') as output:
-        output.write(build(busybox_from(gzip.decompress(source.read_bytes()))))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--halium-pretop', action='store_true', help='stop the audited Halium init before init-top')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('target', type=Path)
+    args = parser.parse_args()
+    compressed = args.source.read_bytes()
+    image = (halium_checkpoint(compressed) if args.halium_pretop
+             else build(busybox_from(gzip.decompress(compressed))))
+    with args.target.open('xb') as output:
+        output.write(image)
