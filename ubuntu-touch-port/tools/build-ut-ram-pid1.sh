@@ -147,7 +147,7 @@ printf 'NX627J-UT-UFS-CMD-%s-BLK-%s-UFS-%s\n' "$param" "$blk" "$ufs"
 STATUS
     fi
     if [[ $5 == ffs-root ]]; then
-        flags+=(-DUT_ROOT)
+        flags+=(-DUT_ROOT -DUT_DIAG)
         touch "$root/etc/ut-ffs-root"
         sed -i '/^exec \/lib\/systemd\/systemd/i exec /bin/ut-root-handoff' "$root/init"
         install -m 0755 /dev/stdin "$root/bin/ut-root-handoff" <<'ROOT'
@@ -178,7 +178,31 @@ done
 printf 'squashfs=verified,ro\n' >/run/ut-stream-root-stage || fail marker
 "$B" mkdir -p /run/systemd/system/ut-full-root-check.service.d || fail unit
 # The original acceptance check must succeed before it emits the USB reply.
-printf '%s\n' '[Service]' 'ExecStartPost=/bin/sh -c "echo NX627J-UT-FULL-ROOT-OK >/run/ut-root-result"' >/run/systemd/system/ut-full-root-check.service.d/usb.conf || fail unit
+"$B" cat >/run/ut-root-report <<'REPORT'
+#!/bin/sh
+set -eu
+umask 077
+{
+    printf 'pid1='; readlink /proc/1/exe
+    grep -E '^(PRETTY_NAME|VARIANT_ID)=' /usr/lib/os-release
+} >/run/ut-diag-runtime
+{
+    uname -srvm
+    cat /proc/cmdline
+} >/run/ut-diag-kernel
+{
+    findmnt -n -o SOURCE,FSTYPE,OPTIONS /
+    printf 'block devices:\n'; ls /sys/block
+} >/run/ut-diag-storage
+{
+    for unit in lxc@android.service lxc-android.service display-manager.service lomiri.service; do
+        printf '%s: ' "$unit"; systemctl show -p ActiveState --value "$unit" || true
+    done
+} >/run/ut-diag-halium
+printf 'NX627J-UT-FULL-ROOT-OK\n' >/run/ut-root-result.tmp
+mv /run/ut-root-result.tmp /run/ut-root-result
+REPORT
+printf '%s\n' '[Service]' 'ExecStartPost=/bin/sh /run/ut-root-report' >/run/systemd/system/ut-full-root-check.service.d/usb.conf || fail unit
 for fs in proc sys run dev; do
     "$B" mount -o move "/$fs" "/newroot/$fs" || fail "move-$fs"
 done

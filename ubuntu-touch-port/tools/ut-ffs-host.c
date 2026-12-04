@@ -51,6 +51,37 @@ static int root_probe(libusb_device_handle *dev, int out, int in, FILE *file)
         fprintf(stderr, "Full root acceptance not received: %s\n", libusb_error_name(e)); return 1;
     }
     fputs(marker, stdout);
+#ifdef UT_DIAG
+    static const char *const names[] = {"quit", "runtime", "kernel", "storage", "halium"};
+    char line[64];
+    for (;;) {
+        fputs("ut-diag [runtime/kernel/storage/halium/quit]> ", stdout);
+        fflush(stdout);
+        unsigned char query = 0;
+        if (fgets(line, sizeof line, stdin)) {
+            if (!strchr(line, '\n') && !feof(stdin)) {
+                int ch;
+                while ((ch = getchar()) != '\n' && ch != EOF) { }
+                fputs("Unknown query\n", stderr);
+                continue;
+            }
+            line[strcspn(line, "\r\n")] = 0;
+            for (; query < sizeof names / sizeof names[0]; ++query)
+                if (!strcmp(line, names[query])) break;
+            if (query == sizeof names / sizeof names[0]) { fputs("Unknown query\n", stderr); continue; }
+        }
+        e = libusb_bulk_transfer(dev, out, &query, 1, &transferred, 5000);
+        if (e || transferred != 1) { fprintf(stderr, "Diagnostic OUT: %s\n", libusb_error_name(e)); return 1; }
+        if (!query) return 0;
+        unsigned char snapshot[4096];
+        e = libusb_bulk_transfer(dev, in, snapshot, sizeof snapshot, &transferred, 5000);
+        if (e || transferred != sizeof snapshot || snapshot[sizeof snapshot - 1]) {
+            fprintf(stderr, "Diagnostic IN: %s (%d bytes)\n", libusb_error_name(e), transferred);
+            return 1;
+        }
+        fputs((char *)snapshot, stdout);
+    }
+#endif
     return 0;
 }
 #else

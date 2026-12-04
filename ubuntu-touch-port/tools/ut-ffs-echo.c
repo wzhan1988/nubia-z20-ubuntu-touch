@@ -105,6 +105,25 @@ static int receive_exact(int fd, unsigned char *p, size_t size)
 }
 
 /* Fixed-size synthetic probe: digest header, 8 MiB payload, then status + digest. */
+#ifdef UT_DIAG
+static int diagnostic_session(int input, int output, int dir)
+{
+    static const char *const files[] = {NULL, "ut-diag-runtime", "ut-diag-kernel", "ut-diag-storage", "ut-diag-halium"};
+    unsigned char request;
+    while (!receive_exact(input, &request, 1)) {
+        if (!request) return 0;
+        char reply[4096] = {0};
+        int fd = request < sizeof files / sizeof files[0] ?
+            openat(dir, files[request], O_RDONLY | O_NOFOLLOW | O_NONBLOCK) : -1;
+        ssize_t n = fd < 0 ? -1 : read(fd, reply, sizeof reply - 1);
+        if (fd >= 0) close(fd);
+        if (n <= 0) snprintf(reply, sizeof reply, "ERR unavailable or unknown query\n");
+        if (send_record(output, reply, sizeof reply)) return -1;
+    }
+    return -1;
+}
+#endif
+
 static int stream_one(int input, int output, int wait_for_boot)
 {
 #ifndef UT_ROOT
@@ -165,8 +184,12 @@ static int stream_one(int input, int output, int wait_for_boot)
             size_t got = fread(result, 1, sizeof result, f);
             fclose(f);
             if (got == sizeof marker - 1 && !memcmp(result, marker, got)) {
+                int result = send_record(output, marker, got);
+#ifdef UT_DIAG
+                if (!result) result = diagnostic_session(input, output, run_dir);
+#endif
                 close(run_dir);
-                return send_record(output, marker, got);
+                return result;
             }
         }
         sleep(1);
@@ -181,6 +204,15 @@ static int stream_one(int input, int output, int wait_for_boot)
 
 int main(int argc, char **argv)
 {
+#ifdef UT_DIAG
+    if (argc == 3 && !strcmp(argv[1], "--diag-test")) {
+        int dir = open(argv[2], O_RDONLY | O_DIRECTORY);
+        if (dir < 0) return 1;
+        int rc = diagnostic_session(0, 1, dir);
+        close(dir);
+        return rc != 0;
+    }
+#endif
     if (argc == 2 && !strcmp(argv[1], "--pipe-test")) return echo_one(0, 1) != 0;
 #ifdef UT_STREAM
     if (argc == 2 && !strcmp(argv[1], "--stream-test")) return stream_one(0, 1, 0) != 0;
