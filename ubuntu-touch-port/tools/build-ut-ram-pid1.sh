@@ -64,6 +64,8 @@ B=/bin/busybox
 p=$($B readlink /proc/1/exe) || exit 1
 [ "$p" = /lib/systemd/systemd ] || exit 1
 printf 'NX627J-UT-RAM-PID1-OK exe=%s\n' "$p"
+# First-bind mode leaves the controller untouched until the NCM probe.
+[ ! -f /etc/ut-ncm-first ] || exit 0
 # Optional hardware secondary signal. No networking service is started.
 "$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null || :
 g=/sys/kernel/config/usb_gadget/ut_ram_pid1
@@ -99,7 +101,8 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
-if [[ $5 == 1 ]]; then
+if [[ $5 == 1 || $5 == first ]]; then
+    if [[ $5 == first ]]; then touch "$root/etc/ut-ncm-first"; fi
     gcc -static -O2 -Wall -Wextra -Werror "$4/ut-usb-echo.c" -o "$root/bin/ut-usb-echo"
     mkdir -p "$root/etc/systemd/system/ut-ram-check.service.d"
     install -m 0644 /dev/stdin "$root/etc/systemd/system/ut-ram-check.service.d/ncm.conf" <<'UNIT'
@@ -111,14 +114,28 @@ UNIT
 #!/bin/busybox sh
 B=/bin/busybox
 base=/sys/kernel/config/usb_gadget/ut_ram_pid1
-udc=$("$B" cat "$base/UDC") || exit 1
+first=0
+if [ -f /etc/ut-ncm-first ]; then
+    first=1
+    "$B" mount -t configfs configfs /sys/kernel/config || exit 1
+    udc=
+    for u in /sys/class/udc/*; do
+        [ -e "$u" ] || continue
+        [ -z "$udc" ] || exit 1
+        udc=${u##*/}
+    done
+else
+    udc=$("$B" cat "$base/UDC") || exit 1
+    "$B" sleep 20
+fi
 [ -n "$udc" ] || exit 1
-"$B" sleep 20
 g=/sys/kernel/config/usb_gadget/ut_usb_link
 stage=CREATE
 restore() {
     rc=$1
     printf 'UT NCM: stage=%s rc=%s\n' "$stage" "$rc" >/dev/console
+    # Keep the link available for inspection without a second UDC transition.
+    [ "$first" = 0 ] || return 0
     if [ -e "$g/UDC" ] && [ -n "$("$B" cat "$g/UDC")" ]; then
         printf '\n' > "$g/UDC" || return 1
     fi
@@ -143,8 +160,10 @@ stage=FUNCTION
 # writes return ENODEV. Let the kernel assign its default addresses.
 stage=LINK
 "$B" ln -s functions/ncm.usb0 configs/c.1/ || exit 1
-stage=UNBIND
-printf '\n' > "$base/UDC" || exit 1
+if [ "$first" = 0 ]; then
+    stage=UNBIND
+    printf '\n' > "$base/UDC" || exit 1
+fi
 stage=BIND
 printf '%s\n' "$udc" > UDC || exit 1
 stage=IFACE
