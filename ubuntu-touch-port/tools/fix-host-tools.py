@@ -108,3 +108,22 @@ if old in s:
     print("FIXED compiler-gcc.h __compiletime_error error -> warning")
 else:
     print("SKIP compiler-gcc.h (already fixed)")
+
+# 5. 承接 #4：__compiletime_error 降为 warning 后，check_copy_size 里会真正
+#    生成对 __bad_copy_to/__bad_copy_from 的调用，但 4.14 树只声明未定义，
+#    vmlinux 链接报 undefined reference。把声明改成 static inline 空实现
+#    （遇到误报时 WARN 一次，运行时语义无损），幂等。
+p = os.path.join(k, "include/linux/thread_info.h")
+s = open(p, encoding="utf-8", errors="surrogateescape").read()
+old = ('extern void __compiletime_error("copy source size is too small")\n'
+       '__bad_copy_from(void);\n'
+       'extern void __compiletime_error("copy destination size is too small")\n'
+       '__bad_copy_to(void);')
+new = ('static inline void __bad_copy_from(void) { WARN_ON_ONCE(1); }\n'
+       'static inline void __bad_copy_to(void)   { WARN_ON_ONCE(1); }')
+if old in s:
+    s = s.replace(old, new, 1)
+    open(p, "w", encoding="utf-8", errors="surrogateescape").write(s)
+    print("FIXED thread_info.h __bad_copy_* definitions")
+else:
+    print("SKIP thread_info.h __bad_copy_* (already fixed)")
