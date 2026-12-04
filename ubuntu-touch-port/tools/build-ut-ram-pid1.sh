@@ -149,6 +149,36 @@ STATUS
     if [[ $5 == ffs-root || $5 == ffs-root-binder ]]; then
         flags+=(-DUT_ROOT -DUT_DIAG)
         if [[ $5 == ffs-root-binder ]]; then
+            gcc -static -O2 -Wall -Wextra -Werror -x c - -o "$root/bin/ut-binder-device-check" <<'DEVICE'
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
+
+int main(void)
+{
+    struct stat st;
+    if (stat("/dev/ut-denied-zero", &st) || !S_ISCHR(st.st_mode) ||
+        st.st_rdev != makedev(1, 5)) {
+        fputs("BINDER-FAIL device canary missing or incorrect\n", stderr);
+        return 1;
+    }
+    int fd = open("/dev/ut-denied-zero", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0 || errno != EPERM) {
+        fputs("BINDER-FAIL device canary open did not return EPERM\n", stderr);
+        return 1;
+    }
+    fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (fd < 0 || close(fd)) {
+        fputs("BINDER-FAIL allowed /dev/null not usable\n", stderr);
+        return 1;
+    }
+    puts("NX627J-UT-BINDER-DEVICE-POLICY-OK zero=EPERM null=OK");
+    return 0;
+}
+DEVICE
             install -m 0755 /dev/stdin "$root/bin/ut-binder-check" <<'BINDER'
 #!/bin/sh
 set -eu
@@ -158,29 +188,64 @@ for disk in /sys/block/*; do
     case "${disk##*/}" in loop[0-9]*|ram[0-9]*|zram[0-9]*) ;; *) echo 'BINDER-FAIL physical block device'; exit 1 ;; esac
 done
 [ -c /dev/binder ] || { echo 'BINDER-FAIL no native /dev/binder'; exit 1; }
-cd /run
-mkdir -p ut-binder/root ut-binder/apex/com.android.runtime ut-binder/lxc
+[ -c /dev/zero ] || { echo 'BINDER-FAIL no device denial canary'; exit 1; }
 p=/run/ut-binder
+mkdir -m 0700 "$p"
+mkdir -p "$p/root" "$p/apex/com.android.runtime" "$p/lxc" "$p/devices"
+# 4.14 has the legacy devices controller, not the cgroup v2 device program type.
+# Apply a v1 allowlist to a parent before starting LXC; no unfiltered fallback.
+cleanup() {
+    [ ! -d "$p/devices/probe" ] || rmdir "$p/devices/probe"
+    if mountpoint -q "$p/devices"; then umount "$p/devices"; fi
+    if mountpoint -q "$p/apex/com.android.runtime"; then umount "$p/apex/com.android.runtime"; fi
+    if mountpoint -q "$p/root"; then umount -d "$p/root"; fi
+}
+trap cleanup EXIT
+mount -t cgroup -o devices,nosuid,nodev,noexec none "$p/devices"
+mkdir "$p/devices/probe"
+cg=$p/devices/probe
+printf 'a\n' >"$cg/devices.deny"
+for dev in /dev/null /dev/binder; do
+    hex=$(stat -c '%t:%T' "$dev")
+    printf 'c %d:%d rw\n' "0x${hex%:*}" "0x${hex#*:}" >"$cg/devices.allow"
+done
+printf 'device_policy=v1-deny-all-except-null-and-binder\n'
+cat "$cg/devices.list"
 img=/var/lib/lxc/android/android-rootfs.img
 printf '%s  %s\n' fb872053f8a78035a69f654dfe9c1ed200a6247791465e5d8c8968b4683315a2 "$img" | sha256sum -c
 mount -t ext4 -o loop,ro,noload "$img" "$p/root"
-trap 'umount "$p/apex/com.android.runtime" 2>/dev/null || :; umount -d "$p/root"' EXIT
 mount --bind "$p/root/system/apex/com.android.runtime" "$p/apex/com.android.runtime"
 mount -o remount,bind,ro "$p/apex/com.android.runtime"
+cat >"$p/apply-device-policy" <<'HOOK'
+#!/bin/sh
+set -eu
+case ${LXC_PID:-} in ''|0|1|*[!0-9]*) exit 1 ;; esac
+printf '%s\n' "$LXC_PID" >/run/ut-binder/devices/probe/cgroup.procs
+HOOK
+chmod 0700 "$p/apply-device-policy"
 cat >"$p/config" <<'CFG'
 lxc.rootfs.path = dir:/run/ut-binder/root
 lxc.net.0.type = empty
 lxc.apparmor.profile = unchanged
 lxc.console.path = none
 lxc.pty.max = 0
+lxc.autodev = 0
+lxc.cap.keep = kill
+lxc.hook.version = 1
+lxc.hook.start-host = /run/ut-binder/apply-device-policy
 lxc.mount.entry = tmpfs dev tmpfs rw,nosuid,size=8m 0 0
 lxc.mount.entry = /run/ut-binder-busybox dev/busybox none bind,ro,create=file 0 0
+lxc.mount.entry = /run/ut-binder-device-check dev/ut-device-check none bind,ro,create=file 0 0
+lxc.mount.entry = /dev/null dev/null none bind,create=file 0 0
 lxc.mount.entry = /dev/binder dev/binder none bind,create=file 0 0
+lxc.mount.entry = /dev/zero dev/ut-denied-zero none bind,ro,create=file 0 0
 lxc.mount.entry = /run/ut-binder/apex apex none rbind,ro 0 0
 lxc.mount.entry = tmpfs data tmpfs rw,nosuid,nodev,noexec,size=8m 0 0
 lxc.mount.auto = proc:mixed
 CFG
+rc=0
 timeout -k 3 22 lxc-start -P "$p/lxc" -n ut-binder -f "$p/config" -F -- /dev/busybox sh -ec '
+/dev/ut-device-check
 export LD_LIBRARY_PATH=/system/lib64:/apex/com.android.runtime/lib64/bionic
 /system/bin/servicemanager & m=$!
 trap "kill $m 2>/dev/null || :; wait $m 2>/dev/null || :" EXIT
@@ -199,8 +264,10 @@ for try in 1 2 3 4 5; do
     /dev/busybox sleep 1
 done
 /dev/busybox cat /data/error >&2
-exit 1' >"$p/probe.log" 2>&1 || :
+exit 1' >"$p/probe.log" 2>&1 || rc=$?
 cat "$p/probe.log"
+[ "$rc" -eq 0 ]
+grep -Fxq 'NX627J-UT-BINDER-DEVICE-POLICY-OK zero=EPERM null=OK' "$p/probe.log"
 grep -Fxq NX627J-UT-BINDER-IPC-OK "$p/probe.log"
 BINDER
         fi
@@ -234,6 +301,7 @@ done
 printf 'squashfs=verified,ro\n' >/run/ut-stream-root-stage || fail marker
 if [ -x /bin/ut-binder-check ]; then
     "$B" cp /bin/ut-binder-check /run/ut-binder-check || fail binder-script
+    "$B" cp /bin/ut-binder-device-check /run/ut-binder-device-check || fail binder-device-check
     "$B" cp /bin/busybox /run/ut-binder-busybox || fail binder-busybox
 fi
 "$B" mkdir -p /run/systemd/system/ut-full-root-check.service.d || fail unit
