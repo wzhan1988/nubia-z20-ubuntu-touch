@@ -15,6 +15,14 @@ case "$RAMDISK" in *nxlog*) echo '拒绝历史 nxlog ramdisk' >&2; exit 1 ;; esa
 for f in "$MK" "$KERNEL" "$RAMDISK" "$CMDFILE" "$STOCK" "$DTB" "$RECOVERY_DTBO"; do
   [ -s "$f" ] || { echo "缺少打包输入: $f" >&2; exit 1; }
 done
+# Reject the audited upstream archive: its userdata path can mutate the
+# stock encrypted F2FS partition before the Ubuntu root is selected.
+# This is a denylist entry, not a safety attestation for other archives.
+read -r ramdisk_sha _ < <(sha256sum -- "$RAMDISK")
+if [[ $ramdisk_sha == da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e ]]; then
+    echo '拒绝打包：此 Halium ramdisk 会对原厂 userdata 执行写入性检查、调整容量或挂载；需先审核保数据的启动路径。' >&2
+    exit 1
+fi
 python3 - "$OUT" "$MK" "$KERNEL" "$RAMDISK" "$CMDFILE" "$STOCK" "$DTB" "$RECOVERY_DTBO" <<'PY'
 from pathlib import Path
 import sys
