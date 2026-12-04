@@ -153,8 +153,8 @@ while :; do /bin/busybox sleep 60; done
 '''
                 setup = setup.replace(label, b'NX627J-UDEV-BEFORE-TOP')
             if otg_uuid is not None:
-                # USB host and gadget cannot share the same port. Probe USB storage
-                # first; ask the operator to reconnect to the Mac for the result.
+                # USB host and gadget cannot share the same port. Advertise readiness,
+                # release the gadget for the storage test, then report the result.
                 setup = setup.replace(b'NX627J-UDEV-BEFORE-TOP', b'NX627J-OTG-@RESULT@')
                 checks = br'''
 check_systemd() {
@@ -178,7 +178,7 @@ check_external_root() (
     B=/bin/busybox
     n=0
     dev=
-    while [ "$n" -lt 75 ]; do
+    while [ "$n" -lt 90 ]; do
         for entry in /sys/class/block/*; do
             path=$($B readlink -f "$entry") || continue
             case "$path" in */usb[0-9]*/*) ;; *) continue ;; esac
@@ -199,11 +199,6 @@ check_external_root() (
     $B umount /run/otg-root || exit 5
     echo "$result"
 )
-result=$(check_external_root)
-case $? in
-    0) ;; 2) result=NO-ROOT ;; 3) result=MOUNT-FAIL ;; 5) result=UNMOUNT-FAIL ;;
-    *) result=PROBE-FAIL ;;
-esac
 # A failed bind can leave partial gadget state. Discard only our own config.
 clear_probe() (
     cd /sys/kernel/config/usb_gadget/nx627j_initramfs || exit 0
@@ -213,6 +208,17 @@ clear_probe() (
     cd .. || exit 1
     /bin/busybox rmdir nx627j_initramfs
 )
+result=READY
+setup || :
+/bin/busybox sleep 20
+clear_probe
+# Keep output off the result channel; the cached init-top may log to stdout.
+run_scripts /scripts/init-top
+result=$(check_external_root)
+case $? in
+    0) ;; 2) result=NO-ROOT ;; 3) result=MOUNT-FAIL ;; 5) result=UNMOUNT-FAIL ;;
+    *) result=PROBE-FAIL ;;
+esac
 until setup; do clear_probe; /bin/busybox sleep 2; done
 while :; do /bin/busybox sleep 60; done
 '''.replace(b'@UUID@', otg_uuid.encode('ascii'))
