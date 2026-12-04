@@ -10,14 +10,24 @@ int main(void)
     libusb_device **list;
     ssize_t count = libusb_get_device_list(ctx, &list);
     libusb_device_handle *target = NULL;
-    int matches = 0, rc = 1;
+    int matches = 0, vidpid = 0, rc = 1;
+    if (count < 0) {
+        fprintf(stderr, "List USB devices: %s\n", libusb_error_name((int)count));
+        goto done;
+    }
     for (ssize_t i = 0; i < count; ++i) {
         struct libusb_device_descriptor d;
         if (libusb_get_device_descriptor(list[i], &d) || d.idVendor != 0x0525 || d.idProduct != 0xa4a3) continue;
+        ++vidpid;
         libusb_device_handle *h;
-        if (libusb_open(list[i], &h)) continue;
+        int open_error = libusb_open(list[i], &h);
+        if (open_error) {
+            fprintf(stderr, "Open 0525:a4a3: %s\n", libusb_error_name(open_error));
+            continue;
+        }
         unsigned char serial[128];
         int n = libusb_get_string_descriptor_ascii(h, d.iSerialNumber, serial, sizeof serial);
+        if (n < 0) fprintf(stderr, "Read probe serial: %s\n", libusb_error_name(n));
         static const char tag[] = "NX627J-UT-PID1-FFS";
         if (n == sizeof tag - 1 && !memcmp(serial, tag, sizeof tag - 1)) {
             ++matches;
@@ -25,8 +35,12 @@ int main(void)
         }
         libusb_close(h);
     }
-    if (count >= 0) libusb_free_device_list(list, 1);
-    if (matches != 1) { fprintf(stderr, "Expected one NX627J FFS device, found %d\n", matches); goto done; }
+    libusb_free_device_list(list, 1);
+    if (matches != 1) {
+        fprintf(stderr, "Expected one NX627J FFS device: libusb sees %d matching VID:PID, %d verified serials\n",
+                vidpid, matches);
+        goto done;
+    }
     struct libusb_config_descriptor *cfg;
     int error = libusb_get_active_config_descriptor(libusb_get_device(target), &cfg);
     if (error) { fprintf(stderr, "USB config: %s\n", libusb_error_name(error)); goto done; }
