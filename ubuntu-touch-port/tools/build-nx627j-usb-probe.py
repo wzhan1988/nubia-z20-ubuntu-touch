@@ -156,7 +156,24 @@ while :; do /bin/busybox sleep 60; done
                 # USB host and gadget cannot share the same port. Probe USB storage
                 # first; ask the operator to reconnect to the Mac for the result.
                 setup = setup.replace(b'NX627J-UDEV-BEFORE-TOP', b'NX627J-OTG-@RESULT@')
-                checks = b'''
+                checks = br'''
+check_systemd() {
+    # The audited BusyBox 1.22.1 needs -t; a bare 10 is treated as the command.
+    if LC_ALL=C "$B" timeout -t 10 -s KILL "$B" chroot "$1" /lib/systemd/systemd --version > /run/otg-version 2>&1; then
+        if "$B" grep -q '^systemd [0-9]' /run/otg-version; then
+            echo SYSTEMD-VERSION
+            return
+        fi
+        status=SYSTEMD-BAD-OUTPUT
+    else
+        rc=$?
+        # 137 is SIGKILL (including the timeout), not proof of a timeout.
+        status=SYSTEMD-RC$rc
+    fi
+    # Keep the USB string under 126 characters; hex preserves exact bytes.
+    suffix=$("$B" head -c 40 /run/otg-version | "$B" od -An -v -tx1 | "$B" tr -cd '0123456789abcdef')
+    echo "$status${suffix:+-$suffix}"
+}
 check_external_root() (
     B=/bin/busybox
     n=0
@@ -178,19 +195,14 @@ check_external_root() (
     [ -n "$dev" ] || exit 2
     $B mkdir -p /run/otg-root || exit 3
     $B mount -t ext4 -o ro,noload,nodev,nosuid "$dev" /run/otg-root || exit 3
-    if $B timeout 10 $B chroot /run/otg-root /lib/systemd/systemd --version > /run/otg-version 2>&1 &&
-       $B grep -q '^systemd [0-9]' /run/otg-version; then
-        result=0
-    else
-        result=4
-    fi
+    result=$(check_systemd /run/otg-root)
     $B umount /run/otg-root || exit 5
-    exit "$result"
+    echo "$result"
 )
-check_external_root
+result=$(check_external_root)
 case $? in
-    0) result=SYSTEMD-VERSION ;; 2) result=NO-ROOT ;; 3) result=MOUNT-FAIL ;;
-    4) result=SYSTEMD-FAIL ;; *) result=UNMOUNT-FAIL ;;
+    0) ;; 2) result=NO-ROOT ;; 3) result=MOUNT-FAIL ;; 5) result=UNMOUNT-FAIL ;;
+    *) result=PROBE-FAIL ;;
 esac
 # A failed bind can leave partial gadget state. Discard only our own config.
 clear_probe() (
