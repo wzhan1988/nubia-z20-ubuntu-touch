@@ -52,12 +52,16 @@ for m in ("SELINUX", "SMACK", "TOMOYO", "DAC", "YAMA"):
 #  - NETFILTER_XT_TARGET_DSCP / MATCH_DSCP：halium check 强制开启，但官方树
 #    Makefile 引用 xt_DSCP.o 而实际文件是 xt_dscp.c（大小写不一致），
 #    virtiofs 下 make 报 "No rule to make target xt_DSCP.o"。DSCP 对启动无关。
+#  - NETFILTER_XT_TARGET_HL：与 DSCP 完全同构，Makefile 引用 xt_HL.o 而
+#    实际文件是 xt_hl.c（大小写不一致），报 "No rule to make target xt_HL.o"。
+#    HL（TTL/Hop Limit 改写）对 Ubuntu Touch 启动无关。
 #  - FORTIFY_SOURCE：GCC 13 在老内核上的 fortify 静态检查误报
 #    "__bad_copy_to: copy destination size is too small"。
 DISABLE = (
     "CONFIG_SPECTRA_CAMERA",
     "CONFIG_NETFILTER_XT_TARGET_DSCP",
     "CONFIG_NETFILTER_XT_MATCH_DSCP",
+    "CONFIG_NETFILTER_XT_TARGET_HL",
     "CONFIG_FORTIFY_SOURCE",
 )
 final = []

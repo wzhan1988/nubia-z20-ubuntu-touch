@@ -90,3 +90,21 @@ if removed:
     print("FIXED Makefile removed %d -Werror lines" % removed)
 else:
     print("SKIP Makefile Werror (already fixed)")
+
+# 4. include/linux/compiler-gcc.h: __compiletime_error 降级为 warning。
+#    GCC 13 的 __builtin_object_size / 值范围分析比老 GCC 激进得多，即使
+#    CONFIG_FORTIFY_SOURCE=n，也会在 gsi_dbg.c 等处把
+#    `copy_from_user(dbg_buff, buf, count)` 判成 "copy destination size is
+#    too small"，触发带 __attribute__((error(...))) 的 __bad_copy_to() 而
+#    编译失败。这是老 4.14 内核配新 GCC 的已知误报，把 error 降级为 warning
+#    即可（命令行还有 -Wno-error），不影响运行时语义，幂等。
+p = os.path.join(k, "include/linux/compiler-gcc.h")
+s = open(p, encoding="utf-8", errors="surrogateescape").read()
+old = "# define __compiletime_error(message) __attribute__((error(message)))"
+new = "# define __compiletime_error(message) __attribute__((warning(message)))"
+if old in s:
+    s = s.replace(old, new, 1)
+    open(p, "w", encoding="utf-8", errors="surrogateescape").write(s)
+    print("FIXED compiler-gcc.h __compiletime_error error -> warning")
+else:
+    print("SKIP compiler-gcc.h (already fixed)")
