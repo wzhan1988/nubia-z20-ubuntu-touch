@@ -101,6 +101,58 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
+if [[ $5 == ffs ]]; then
+    # Keep the default archive byte-identical. Change only the opt-in path.
+    sed -i '/^# Optional hardware secondary signal/i\
+if /bin/ut-ffs-start; then exit 0; fi\n\
+printf "NX627J-UT-FFS-FAILED; trying baseline\\\\n"' "$root/bin/ut-ram-check"
+    gcc -static -O2 -Wall -Wextra -Werror "$4/ut-ffs-echo.c" -o "$root/bin/ut-ffs-echo"
+    install -m 0755 /dev/stdin "$root/bin/ut-ffs-start" <<'FFS'
+#!/bin/busybox sh
+B=/bin/busybox
+"$B" mount -t configfs configfs /sys/kernel/config || [ -d /sys/kernel/config/usb_gadget ] || exit 1
+udc=
+for u in /sys/class/udc/*; do
+    [ -e "$u" ] || continue
+    [ -z "$udc" ] || exit 1
+    udc=${u##*/}
+done
+[ -n "$udc" ] || exit 1
+g=/sys/kernel/config/usb_gadget/ut_ffs
+stage=CREATE
+pid=
+cleanup() {
+    rc=$1
+    if [ "$rc" -ne 0 ]; then
+        printf 'NX627J-UT-FFS-FAIL stage=%s\n' "$stage"
+        [ -z "$pid" ] || kill "$pid" 2>/dev/null || :
+    fi
+}
+trap 'cleanup "$?"' EXIT
+"$B" mkdir "$g" && cd "$g" || exit 1
+printf 0x0525 > idVendor && printf 0xa4a3 > idProduct &&
+"$B" mkdir -p strings/0x409 configs/c.1 functions/ffs.utprobe /dev/ut-ffs &&
+printf NX627J-UT-PID1-FFS > strings/0x409/product &&
+printf NX627J-UT-PID1-FFS > strings/0x409/serialnumber || exit 1
+stage=MOUNT
+"$B" mount -t functionfs utprobe /dev/ut-ffs || exit 1
+/bin/ut-ffs-echo &
+pid=$!
+stage=DESCRIPTORS
+n=0
+while [ ! -f /run/ut-ffs-ready ] && [ "$n" -lt 8 ]; do
+    kill -0 "$pid" 2>/dev/null || exit 1
+    "$B" sleep 1
+    n=$((n+1))
+done
+[ -f /run/ut-ffs-ready ] && kill -0 "$pid" 2>/dev/null || exit 1
+stage=LINK
+"$B" ln -s functions/ffs.utprobe configs/c.1/ || exit 1
+stage=BIND
+printf '%s\n' "$udc" > UDC || exit 1
+printf 'NX627J-UT-FFS-BOUND\n'
+FFS
+fi
 if [[ $5 == 1 || $5 == first ]]; then
     if [[ $5 == first ]]; then touch "$root/etc/ut-ncm-first"; fi
     gcc -static -O2 -Wall -Wextra -Werror "$4/ut-usb-echo.c" -o "$root/bin/ut-usb-echo"
