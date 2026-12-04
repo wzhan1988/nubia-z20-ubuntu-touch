@@ -9,11 +9,34 @@ if [[ ${1:-} == --runtime ]]; then
     runtime=1
     shift
 fi
+kernel_config=
+if [[ ${1:-} == --kernel-config && $# -ge 2 ]]; then
+    kernel_config=$2
+    shift 2
+fi
 if [[ $# != 1 || ! -f $1 ]]; then
-    echo "Usage: $0 [--runtime] RAW_ROOTFS.img" >&2
+    echo "Usage: $0 [--runtime] [--kernel-config CONFIG] RAW_ROOTFS.img" >&2
     exit 2
 fi
 image=$(realpath -- "$1")
+if [[ -n $kernel_config ]]; then
+    [[ -r $kernel_config ]] || { echo 'Cannot read kernel config' >&2; exit 2; }
+    missing=()
+    # systemd v255 README: early userspace requirements, not a full UT/Halium config.
+    for option in DEVTMPFS CGROUPS INOTIFY_USER SIGNALFD TIMERFD EPOLL UNIX SYSFS PROC_FS FHANDLE; do
+        if ! grep -Fxq "CONFIG_${option}=y" "$kernel_config"; then
+            missing+=("CONFIG_${option}=y")
+        fi
+    done
+    if (( ${#missing[@]} )); then
+        printf 'Missing built-in systemd prerequisite: %s\n' "${missing[@]}" >&2
+        exit 1
+    fi
+    echo 'Kernel config: systemd v255 early built-in requirements present.'
+    for option in CGROUP_PIDS OVERLAY_FS; do
+        grep -Fxq "CONFIG_${option}=y" "$kernel_config" || printf 'Not built in (check before full UT/Halium): CONFIG_%s\n' "$option"
+    done
+fi
 if (( runtime )) && [[ $(uname -m) != aarch64 || $EUID != 0 ]]; then
     echo 'Runtime test requires root in the ARM64 build VM' >&2
     exit 2
@@ -54,6 +77,10 @@ findmnt -no SOURCE,FSTYPE,OPTIONS --target "$root"
 version=$(timeout 15 chroot "$root" /lib/systemd/systemd --version)
 [[ $version =~ ^systemd\ [0-9]+ ]]
 printf '%s\n' "$version"
+if command -v systemd-analyze >/dev/null; then
+    timeout 30 systemd-analyze --root="$root" --man=no --generators=no verify emergency.target
+    echo 'emergency.target: unit verification passed (no services started).'
+fi
 RUNTIME
 fi
 echo 'Checks passed. This does not verify PID 1 startup or Android vendor compatibility.'
