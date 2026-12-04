@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Build a RAM-only PID 1 test from the pinned UT rootfs and audited Halium BusyBox.
+# Run as root in the dedicated ARM64 Linux build VM. No phone access.
+set -euo pipefail
+export LC_ALL=C
+if [[ $# != 3 || $EUID != 0 || $(uname -m) != aarch64 ]]; then
+    echo "Usage (ARM64 Linux, root): $0 ROOTFS.img HALIUM-RAMDISK.img OUTPUT.cpio.gz" >&2
+    exit 2
+fi
+image=$(realpath -e "$1")
+halium=$(realpath -e "$2")
+out=$(realpath -m "$3")
+[[ ! -e $out && ! -L $out && -d $(dirname "$out") ]]
+[[ $(sha256sum "$image" | cut -d ' ' -f1) == eda62a07776bce59e05e2e77294a852b0054b46050e11c706d2a8d481c4654a6 ]]
+[[ $(sha256sum "$halium" | cut -d ' ' -f1) == da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e ]]
+tools=$(dirname "$(realpath "$0")")
+unshare --mount --propagation private --net bash -s -- "$image" "$halium" "$out" "$tools" <<'BUILD'
+set -euo pipefail
+umask 022
+work=$(mktemp -d)
+trap 'if mountpoint -q "$work/source"; then umount "$work/source"; fi; rm -r -- "$work"' EXIT
+src=$work/source
+root=$work/root
+mkdir "$src" "$root"
+mount -t ext4 -o loop,ro,noload,nodev,nosuid "$1" "$src"
+mkdir -p "$root"/{bin,dev,proc,sys,run,tmp,var,root,usr/lib,etc/systemd/system}
+chmod 1777 "$root/tmp"
+ln -s /run "$root/var/run"
+loader=/lib/ld-linux-aarch64.so.1
+unitbin=/lib/systemd/systemd
+executor=/usr/lib/systemd/systemd-executor
+list=$(chroot "$src" "$loader" --list "$unitbin"; chroot "$src" "$loader" --list "$executor")
+copy() { install -D -m "$2" "$src$1" "$root$1"; }
+copy "$loader" 0755
+copy "$unitbin" 0755
+copy "$executor" 0755
+copy /usr/lib/os-release 0644
+ln -s /usr/lib/os-release "$root/etc/os-release"
+while IFS= read -r lib; do [[ $lib == /* ]] && copy "$lib" 0755; done < <(printf '%s\n' "$list" | awk '{if ($2=="=>") print $3; else if ($1 ~ /^\//) print $1}')
+chroot "$root" "$unitbin" --version
+python3 - "$2" "$root/bin/busybox" "$4/build-nx627j-usb-probe.py" <<'PY'
+import gzip, runpy, sys
+from pathlib import Path
+extract = runpy.run_path(sys.argv[3])['busybox_from']
+p = Path(sys.argv[2]); p.write_bytes(extract(gzip.decompress(Path(sys.argv[1]).read_bytes()))); p.chmod(0o755)
+PY
+mknod -m 600 "$root/dev/console" c 5 1
+mknod -m 666 "$root/dev/null" c 1 3
+install -m 0755 /dev/stdin "$root/init" <<'INIT'
+#!/bin/busybox sh
+B=/bin/busybox
+fail() {
+    echo "NX627J-UT-RAM-INIT-FAIL: $1" >/dev/console
+    while :; do "$B" sleep 60; done
+}
+"$B" mount -t proc proc /proc || fail proc
+"$B" mount -t sysfs sysfs /sys || fail sysfs
+"$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
+exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
+INIT
+install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'CHECK'
+#!/bin/busybox sh
+B=/bin/busybox
+p=$($B readlink /proc/1/exe) || exit 1
+[ "$p" = /lib/systemd/systemd ] || exit 1
+printf 'NX627J-UT-RAM-PID1-OK exe=%s\n' "$p"
+# Optional hardware secondary signal. No networking service is started.
+"$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null || :
+g=/sys/kernel/config/usb_gadget/ut_ram_pid1
+if "$B" mkdir "$g" 2>/dev/null; then
+    cd "$g" || exit 1
+    printf 0x0525 > idVendor && printf 0xa4a2 > idProduct &&
+    "$B" mkdir -p strings/0x409 configs/c.1 functions/rndis.usb0 &&
+    printf NX627J-UT-RAM-PID1-OK > strings/0x409/product &&
+    printf NX627J-UT-RAM-PID1-OK > strings/0x409/serialnumber &&
+    "$B" ln -s functions/rndis.usb0 configs/c.1/ || exit 1
+    for u in /sys/class/udc/*; do
+        if [ -e "$u" ] && printf '%s' "${u##*/}" > UDC; then break; fi
+    done
+fi
+CHECK
+install -m 0644 /dev/stdin "$root/etc/systemd/system/ut-ram.target" <<'UNIT'
+[Unit]
+Description=Ubuntu Touch RAM-only PID 1 acceptance
+DefaultDependencies=no
+Requires=ut-ram-check.service
+After=ut-ram-check.service
+UNIT
+install -m 0644 /dev/stdin "$root/etc/systemd/system/ut-ram-check.service" <<'UNIT'
+[Unit]
+Description=Assert Ubuntu Touch systemd is PID 1
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/ut-ram-check
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+UNIT
+find "$root" -exec touch -h -d @0 {} +
+(cd "$root"; find . -print0 | sort -z | cpio --quiet --null --reproducible -o -H newc --owner=0:0 | gzip -n -9) > "$work/ramdisk.gz"
+# Write only after the full archive is available, and never overwrite a result.
+(set -o noclobber; cp --no-clobber "$work/ramdisk.gz" "$3")
+cmp "$work/ramdisk.gz" "$3"
+sha256sum "$3"
+BUILD
