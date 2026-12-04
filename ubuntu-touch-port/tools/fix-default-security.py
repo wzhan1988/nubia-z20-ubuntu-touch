@@ -59,9 +59,23 @@ for m in ("SELINUX", "SMACK", "TOMOYO", "DAC", "YAMA"):
 #    "__bad_copy_to: copy destination size is too small"。
 DISABLE = (
     "CONFIG_SPECTRA_CAMERA",
+    # 首个启动候选保留板级前屏驱动；通用及背屏驱动与其重复导出符号。
+    "CONFIG_TOUCHSCREEN_GOODIX_GTX8",
+    "CONFIG_TOUCHSCREEN_NUBIA_BACK_GOODIX",
     "CONFIG_NETFILTER_XT_TARGET_DSCP",
     "CONFIG_NETFILTER_XT_MATCH_DSCP",
     "CONFIG_NETFILTER_XT_TARGET_HL",
+    "CONFIG_IP_NF_TARGET_TTL",
+    "CONFIG_IP6_NF_TARGET_HL",
+    "CONFIG_NETFILTER_XT_MATCH_RATEEST",
+    # 当前源码副本只保留了对应的小写 match，不用它替代独立 target。
+    "CONFIG_NETFILTER_XT_TARGET_RATEEST",
+    "CONFIG_NETFILTER_XT_TARGET_TCPMSS",
+    # 官方树 drivers/nubia/touch 下 goodix_touch / goodix_gtx8_back /
+    # goodix_gtx8_front 是同一驱动的三个互斥变体拷贝，函数名完全相同。
+    # 三个 config 全 y 时 vmlinux 链接报大量 multiple definition。
+    # NX627J 是双屏机，保留 front + back 两个真实控制器，禁用通用旧版。
+    "CONFIG_TOUCHSCREEN_GOODIX_GTX8",
     "CONFIG_FORTIFY_SOURCE",
 )
 final = []
