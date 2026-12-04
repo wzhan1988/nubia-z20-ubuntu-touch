@@ -106,19 +106,51 @@ def halium_checkpoint(compressed, *, after_udev=False):
                                if b'mount -t proc ' not in line and b'mount -t sysfs ' not in line)
             label = b'NX627J-HALIUM-UDEV' if after_udev else b'NX627J-HALIUM-PRETOP'
             setup = setup.replace(b'NX627J-INITRAMFS-ONLY', label)
-            storage_check = b''
-            if after_udev:
-                storage_check = b''' &&
-   udevadm control --ping && udevadm settle --timeout=10 &&
-   [ -L /dev/disk/by-partlabel/system ] && [ -b /dev/disk/by-partlabel/system ] &&
-   [ -L /dev/disk/by-partlabel/userdata ] && [ -b /dev/disk/by-partlabel/userdata ]'''
             checks = b'''
 if [ "$BOOT" = halium ] && [ -d /sys/class/udc ] &&
-   [ -r /proc/cmdline ] && [ -d /run/initramfs ]''' + storage_check + b'''; then
+   [ -r /proc/cmdline ] && [ -d /run/initramfs ]; then
     setup
 fi
 while :; do /bin/busybox sleep 60; done
 '''
+            if after_udev:
+                # Bind before init-top so a stalled hook does not erase all evidence.
+                hook = b'\nrun_scripts /scripts/init-top\n'
+                if prefix.count(hook) != 1:
+                    raise SystemExit('Cannot locate audited init-top invocation')
+                prefix = prefix.replace(hook, b'\n')
+                checks = b'''
+report_stage() (
+    cd /sys/kernel/config/usb_gadget/nx627j_initramfs || exit 1
+    read -r controller < UDC
+    [ -n "$controller" ] || exit 1
+    printf '\\n' > UDC || exit 1
+    printf '%s' "$1" > strings/0x409/product || exit 1
+    printf '%s' "$1" > strings/0x409/serialnumber || exit 1
+    printf '%s' "$controller" > UDC
+)
+if [ "$BOOT" = halium ] && [ -r /proc/cmdline ] && [ -d /run/initramfs ]; then
+    setup
+    run_scripts /scripts/init-top
+    report_stage NX627J-UDEV-TOPRETURN
+    if [ ! -S /run/udev/control ]; then
+        report_stage NX627J-UDEV-NO-SOCKET
+    elif ! udevadm settle --timeout=10; then
+        report_stage NX627J-UDEV-SETTLE-FAIL
+    else
+        has_partition() { [ -L "$1" ] && [ -b "$1" ]; }
+        if ! has_partition /dev/disk/by-partlabel/system; then
+            report_stage NX627J-UDEV-NO-SYSTEM
+        elif ! has_partition /dev/disk/by-partlabel/userdata; then
+            report_stage NX627J-UDEV-NO-USERDATA
+        else
+            report_stage NX627J-HALIUM-UDEV
+        fi
+    fi
+fi
+while :; do /bin/busybox sleep 60; done
+'''
+                setup = setup.replace(label, b'NX627J-UDEV-BEFORE-TOP')
             data = prefix + b'\n' + setup + b'\n' + checks
             head = head[:54] + f'{len(data):08x}'.encode() + head[62:]
             return gzip.compress(archive[:i] + head + archive[i + 110:start]
