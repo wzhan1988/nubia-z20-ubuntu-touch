@@ -83,7 +83,7 @@ def build(elf):
 HALIUM_SHA256 = 'da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e'
 
 
-def halium_checkpoint(compressed):
+def halium_checkpoint(compressed, *, after_udev=False):
     if hashlib.sha256(compressed).hexdigest() != HALIUM_SHA256:
         raise SystemExit('Unaudited Halium archive: review the init prefix before updating the hash')
     archive = gzip.decompress(compressed)
@@ -96,18 +96,25 @@ def halium_checkpoint(compressed):
         end = (start + size + 3) & ~3
         if name == b'init':
             original = archive[start:start + size]
-            boundary = b'\nmaybe_break top\n'
+            boundary = (b'\nmaybe_break modules\n' if after_udev else b'\nmaybe_break top\n')
             if original.count(boundary) != 1:
-                raise SystemExit('Cannot locate pre-init-top checkpoint')
+                raise SystemExit('Cannot locate requested Halium checkpoint')
             prefix = original.split(boundary, 1)[0]
-            # Halium has already mounted proc/sysfs. Never reach udev or storage hooks.
+            # Halium has already mounted proc/sysfs. Neither variant reaches root mounting.
             setup = INIT.split(b'\n', 1)[1].split(b'\nsetup\n', 1)[0]
             setup = b'\n'.join(line for line in setup.splitlines()
                                if b'mount -t proc ' not in line and b'mount -t sysfs ' not in line)
-            setup = setup.replace(b'NX627J-INITRAMFS-ONLY', b'NX627J-HALIUM-PRETOP')
+            label = b'NX627J-HALIUM-UDEV' if after_udev else b'NX627J-HALIUM-PRETOP'
+            setup = setup.replace(b'NX627J-INITRAMFS-ONLY', label)
+            storage_check = b''
+            if after_udev:
+                storage_check = b''' &&
+   udevadm control --ping && udevadm settle --timeout=10 &&
+   [ -L /dev/disk/by-partlabel/system ] && [ -b /dev/disk/by-partlabel/system ] &&
+   [ -L /dev/disk/by-partlabel/userdata ] && [ -b /dev/disk/by-partlabel/userdata ]'''
             checks = b'''
 if [ "$BOOT" = halium ] && [ -d /sys/class/udc ] &&
-   [ -r /proc/cmdline ] && [ -d /run/initramfs ]; then
+   [ -r /proc/cmdline ] && [ -d /run/initramfs ]''' + storage_check + b'''; then
     setup
 fi
 while :; do /bin/busybox sleep 60; done
@@ -122,12 +129,15 @@ while :; do /bin/busybox sleep 60; done
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--halium-pretop', action='store_true', help='stop the audited Halium init before init-top')
+    stage = parser.add_mutually_exclusive_group()
+    stage.add_argument('--halium-pretop', action='store_true', help='stop the audited Halium init before init-top')
+    stage.add_argument('--halium-udev', action='store_true', help='stop after init-top, before loading modules or mounting root')
     parser.add_argument('source', type=Path)
     parser.add_argument('target', type=Path)
     args = parser.parse_args()
     compressed = args.source.read_bytes()
-    image = (halium_checkpoint(compressed) if args.halium_pretop
+    image = (halium_checkpoint(compressed, after_udev=args.halium_udev)
+             if args.halium_pretop or args.halium_udev
              else build(busybox_from(gzip.decompress(compressed))))
     with args.target.open('xb') as output:
         output.write(image)
