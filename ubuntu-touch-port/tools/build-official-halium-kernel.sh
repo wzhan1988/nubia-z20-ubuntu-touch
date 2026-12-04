@@ -39,6 +39,9 @@ HFIX=$PORT/tools/fix-host-tools.py
 TC=${CROSS_COMPILE:-aarch64-linux-gnu-}
 command -v "${TC}gcc" >/dev/null || { echo "找不到 ${TC}gcc" >&2; exit 1; }
 mkdir -p "$O" "$WORK"
+# 锁覆盖源码补丁、配置、日志和编译；配置单测同样会写文件。
+exec 9>"$WORK/official-halium-build.lock"
+flock -n 9 || { echo '已有 NX627J 构建占用工作区' >&2; exit 1; }
 O=$(cd "$O" && pwd)
 cd "$K"
 kmake() { make O="$O" ARCH=arm64 CROSS_COMPILE="$TC" CC="${TC}gcc" "$@"; }
