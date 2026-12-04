@@ -61,7 +61,8 @@ DISABLE = (
     "CONFIG_SPECTRA_CAMERA",
     # 前背板级驱动互相提供符号；仅排除与它们冲突的通用版本。
     "CONFIG_TOUCHSCREEN_GOODIX_GTX8",
-    "CONFIG_TOUCHSCREEN_SYNAPTICS_DSX_I2C",
+    # I2C 是必选 choice 的默认项，必须关闭父选项才能避免 olddefconfig 恢复。
+    "CONFIG_TOUCHSCREEN_SYNAPTICS_DSX",
     # 去掉依赖已禁用相机 CCI 的测距驱动及 GSI 调试接口（保留 GSI 本体）。
     "CONFIG_INPUT_STMVL53L1",
     "CONFIG_DEBUG_FS",

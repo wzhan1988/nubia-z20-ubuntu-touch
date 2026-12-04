@@ -111,7 +111,12 @@ if [ "${CONFIG_ONLY:-0}" = 1 ]; then exit 0; fi
 # 命令行覆盖 CC 绕过 wrapper（它只做 warning→error 严格化，不影响内核功能）。
 # Makefile:919-931 还加了一堆 -Werror=strict-prototypes 等，GCC 13 下老源码必然触发，
 # KCFLAGS 在 Makefile:944 追加（在所有 Werror 之后），用 -Wno-error 统一降级为 warning。
-kmake -j"$(nproc)" KCFLAGS="-std=gnu99 -Wno-error" Image \
+# GNU ld 2.42 rejects GSI ABS64 relocations in this vendor tree. Use the
+# tested Android LLVM linker without dropping RELOCATABLE or RANDOMIZE_BASE.
+LLD=${KERNEL_LLD:-$WORK/downloads/linux-arm64/clang-r383902/bin/ld.lld}
+[ -x "$LLD" ] || { echo "找不到已验证的 LLVM 链接器: $LLD（可用 KERNEL_LLD 指定）" >&2; exit 1; }
+kmake -j"$(nproc)" KCFLAGS="-std=gnu99 -Wno-error" LD="$LLD" \
+  LDFLAGS_vmlinux='--no-undefined -pie -Bsymbolic -z notext' Image \
   > "$HOME/utwork/official-halium-build.log" 2>&1 || { echo "BUILD FAILED"; tail -40 "$HOME/utwork/official-halium-build.log"; exit 1; }
 
 IMG=$O/arch/arm64/boot/Image

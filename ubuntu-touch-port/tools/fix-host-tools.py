@@ -127,3 +127,20 @@ if old in s:
     print("FIXED thread_info.h __bad_copy_* definitions")
 else:
     print("SKIP thread_info.h __bad_copy_* (already fixed)")
+
+# Keep the vendor RTIC page range inside the primary BSS, before _end.
+# A second output section named .bss after the zero-address DWARF sections
+# can place RTIC at a low VMA with newer GNU ld.
+p = os.path.join(k, "arch/arm64/kernel/vmlinux.lds.S")
+with open(p, encoding="utf-8") as f:
+    s = f.read()
+old = '\t.bss : {\t\t\t/* bss segment\t\t*/\n         RTIC_BSS\n\t}\n'
+anchor = '\tBSS_SECTION(0, 0, 0)'
+marker = '#define BSS_FIRST_SECTIONS RTIC_BSS'
+if marker not in s:
+    if s.count(old) != 1 or s.count(anchor) != 1:
+        sys.exit('Unexpected ARM64 RTIC BSS linker layout')
+    s = s.replace(old, '').replace(anchor, '#undef BSS_FIRST_SECTIONS\n' + marker + '\n' + anchor)
+    with open(p, 'w', encoding="utf-8") as f:
+        f.write(s)
+    print('FIXED RTIC BSS placement')
