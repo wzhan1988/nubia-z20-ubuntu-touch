@@ -1,5 +1,7 @@
 # NX627J 启动链完整分析（2026-12-03 20:20）
 
+> **历史分析，不能作为当前实施依据。** 当前决策见 [`docs/IMPLEMENTATION.md` §7](../docs/IMPLEMENTATION.md)。boot header 不含 `skip_initramfs` 不能排除 ABL 在运行时追加；缺少 `systempart=` 影响直接挂静态 system 的路径，但不能证明早期 `/init` 已运行。原厂 ARM64 `Image` 的 `text_offset` 应从偏移 `0x08` 读取，实测为 `0x80000`，后文相关旧推断已作废。
+>
 > 本文基于只读取证 + Halium 官方文档，目的是**先把启动逻辑搞清，再谈刷写**。
 > 不刷任何分区。所有结论标注证据等级：实测 / 文档 / 推断。
 
