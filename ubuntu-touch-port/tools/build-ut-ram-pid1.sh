@@ -115,28 +115,46 @@ udc=$("$B" cat "$base/UDC") || exit 1
 [ -n "$udc" ] || exit 1
 "$B" sleep 20
 g=/sys/kernel/config/usb_gadget/ut_usb_link
-"$B" mkdir "$g" && cd "$g" || exit 1
-printf 0x0525 > idVendor && printf 0xa4a1 > idProduct &&
-"$B" mkdir -p strings/0x409 configs/c.1 functions/ncm.usb0 &&
-printf NX627J-UT-NCM > strings/0x409/product &&
-printf NX627J-UT-NCM > strings/0x409/serialnumber &&
-printf 02:4e:58:62:71:01 > functions/ncm.usb0/host_addr &&
-printf 02:4e:58:62:71:02 > functions/ncm.usb0/dev_addr &&
-"$B" ln -s functions/ncm.usb0 configs/c.1/ || exit 1
-# Only release the known-good gadget after the NCM configuration is ready.
+stage=CREATE
 restore() {
-    if [ -n "$("$B" cat "$g/UDC")" ]; then
+    rc=$1
+    printf 'UT NCM: stage=%s rc=%s\n' "$stage" "$rc" >/dev/console
+    if [ -e "$g/UDC" ] && [ -n "$("$B" cat "$g/UDC")" ]; then
         printf '\n' > "$g/UDC" || return 1
     fi
+    if [ -n "$("$B" cat "$base/UDC")" ]; then
+        printf '\n' > "$base/UDC" || return 1
+    fi
+    tag=NX627J-UT-PID1-NCM-${stage}-${rc}
+    printf '%s' "$tag" > "$base/strings/0x409/product" &&
+    printf '%s' "$tag" > "$base/strings/0x409/serialnumber" &&
     printf '%s\n' "$udc" > "$base/UDC"
 }
+trap 'restore "$?"' EXIT
+"$B" mkdir "$g" && cd "$g" || exit 1
+stage=DESCRIPTORS
+printf 0x0525 > idVendor && printf 0xa4a1 > idProduct &&
+"$B" mkdir -p strings/0x409 configs/c.1 &&
+printf NX627J-UT-NCM > strings/0x409/product &&
+printf NX627J-UT-NCM > strings/0x409/serialnumber || exit 1
+stage=FUNCTION
+"$B" mkdir functions/ncm.usb0 || exit 1
+# This vendor kernel creates the NCM netdev at bind time; pre-bind MAC
+# writes return ENODEV. Let the kernel assign its default addresses.
+stage=LINK
+"$B" ln -s functions/ncm.usb0 configs/c.1/ || exit 1
+stage=UNBIND
 printf '\n' > "$base/UDC" || exit 1
-trap restore EXIT
+stage=BIND
 printf '%s\n' "$udc" > UDC || exit 1
+stage=IFACE
 n=0
 while [ "$n" -lt 10 ]; do
     iface=$("$B" cat functions/ncm.usb0/ifname 2>/dev/null)
-    if [ -n "$iface" ] && "$B" ifconfig "$iface" 192.168.247.2 netmask 255.255.255.252 up; then
+    if [ -n "$iface" ]; then
+        stage=IP
+        "$B" ifconfig "$iface" 192.168.247.2 netmask 255.255.255.252 up || exit 1
+        stage=ECHO
         /bin/ut-usb-echo
         exit $?
     fi
