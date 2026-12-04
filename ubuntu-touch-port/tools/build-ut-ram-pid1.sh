@@ -101,11 +101,19 @@ TTYPath=/dev/console
 UNIT
 if [[ $5 == 1 ]]; then
     gcc -static -O2 -Wall -Wextra -Werror "$4/ut-usb-echo.c" -o "$root/bin/ut-usb-echo"
-    install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'NCM'
+    mkdir -p "$root/etc/systemd/system/ut-ram-check.service.d"
+    install -m 0644 /dev/stdin "$root/etc/systemd/system/ut-ram-check.service.d/ncm.conf" <<'UNIT'
+[Service]
+ExecStartPost=/bin/ut-ncm-check
+TimeoutStartSec=5min
+UNIT
+    install -m 0755 /dev/stdin "$root/bin/ut-ncm-check" <<'NCM'
 #!/bin/busybox sh
 B=/bin/busybox
-[ "$("$B" readlink /proc/1/exe)" = /lib/systemd/systemd ] || exit 1
-"$B" mount -t configfs configfs /sys/kernel/config || exit 1
+base=/sys/kernel/config/usb_gadget/ut_ram_pid1
+udc=$("$B" cat "$base/UDC") || exit 1
+[ -n "$udc" ] || exit 1
+"$B" sleep 20
 g=/sys/kernel/config/usb_gadget/ut_usb_link
 "$B" mkdir "$g" && cd "$g" || exit 1
 printf 0x0525 > idVendor && printf 0xa4a1 > idProduct &&
@@ -115,16 +123,22 @@ printf NX627J-UT-NCM > strings/0x409/serialnumber &&
 printf 02:4e:58:62:71:01 > functions/ncm.usb0/host_addr &&
 printf 02:4e:58:62:71:02 > functions/ncm.usb0/dev_addr &&
 "$B" ln -s functions/ncm.usb0 configs/c.1/ || exit 1
-bound=0
-for u in /sys/class/udc/*; do
-    if [ -e "$u" ] && printf '%s' "${u##*/}" > UDC; then bound=1; break; fi
-done
-[ "$bound" = 1 ] || exit 1
+# Only release the known-good gadget after the NCM configuration is ready.
+restore() {
+    if [ -n "$("$B" cat "$g/UDC")" ]; then
+        printf '\n' > "$g/UDC" || return 1
+    fi
+    printf '%s\n' "$udc" > "$base/UDC"
+}
+printf '\n' > "$base/UDC" || exit 1
+trap restore EXIT
+printf '%s\n' "$udc" > UDC || exit 1
 n=0
 while [ "$n" -lt 10 ]; do
     iface=$("$B" cat functions/ncm.usb0/ifname 2>/dev/null)
     if [ -n "$iface" ] && "$B" ifconfig "$iface" 192.168.247.2 netmask 255.255.255.252 up; then
-        exec /bin/ut-usb-echo
+        /bin/ut-usb-echo
+        exit $?
     fi
     n=$((n+1))
     "$B" sleep 1
