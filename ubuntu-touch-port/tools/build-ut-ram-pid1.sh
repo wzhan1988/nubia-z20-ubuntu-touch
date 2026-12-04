@@ -101,16 +101,55 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
-if [[ $5 == ffs || $5 == ffs-stream ]]; then
+if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root ]]; then
     # Keep the default archive byte-identical. Change only the opt-in path.
     sed -i '/^# Optional hardware secondary signal/i\
 if /bin/ut-ffs-start; then exit 0; fi\n\
 printf "NX627J-UT-FFS-FAILED; trying baseline\\\\n"' "$root/bin/ut-ram-check"
     flags=() libs=()
-    if [[ $5 == ffs-stream ]]; then
+    if [[ $5 != ffs ]]; then
         flags=(-DUT_STREAM)
         libs=(-lcrypto -ldl -pthread)
         touch "$root/etc/ut-ffs-stream"
+    fi
+    if [[ $5 == ffs-root ]]; then
+        flags+=(-DUT_ROOT)
+        touch "$root/etc/ut-ffs-root"
+        sed -i '/^exec \/lib\/systemd\/systemd/i exec /bin/ut-root-handoff' "$root/init"
+        install -m 0755 /dev/stdin "$root/bin/ut-root-handoff" <<'ROOT'
+#!/bin/busybox sh
+B=/bin/busybox
+fail() {
+    printf 'NX627J-UT-ROOT-FAIL stage=%s\n' "$1" >/dev/console
+    while :; do "$B" sleep 60; done
+}
+"$B" grep -qw 'initcall_blacklist=msm_drm_register,ufs_qcom_pltform_init' /proc/cmdline || fail storage-guard
+# Refuse to run if any physical storage has been registered.
+for disk in /sys/block/*; do
+    case "${disk##*/}" in loop[0-9]*|ram[0-9]*|zram[0-9]*) ;; *) fail storage ;; esac
+done
+"$B" mount -t tmpfs -o size=1g,mode=0755 tmpfs /run || fail tmpfs
+"$B" mkdir -p /run/ut-image /newroot || fail dirs
+/bin/ut-ffs-start || fail usb
+n=0
+while [ ! -f /run/ut-image/verified ] && [ "$n" -lt 600 ]; do
+    "$B" sleep 1
+    n=$((n+1))
+done
+[ -f /run/ut-image/verified ] || fail transfer
+"$B" losetup -r /dev/loop0 /run/ut-image/verified || fail loop
+"$B" mount -t squashfs -o ro /dev/loop0 /newroot || fail mount
+"$B" grep -qx VARIANT_ID=touch /newroot/usr/lib/os-release || fail identity
+"$B" rm /run/ut-image/root.squashfs /run/ut-image/verified || fail unlink
+printf 'squashfs=verified,ro\n' >/run/ut-stream-root-stage || fail marker
+"$B" mkdir -p /run/systemd/system/ut-full-root-check.service.d || fail unit
+# The original acceptance check must succeed before it emits the USB reply.
+printf '%s\n' '[Service]' 'ExecStartPost=/bin/sh -c "echo NX627J-UT-FULL-ROOT-OK >/run/ut-root-result"' >/run/systemd/system/ut-full-root-check.service.d/usb.conf || fail unit
+for fs in proc sys run dev; do
+    "$B" mount -o move "/$fs" "/newroot/$fs" || fail "move-$fs"
+done
+exec "$B" switch_root /newroot /sbin/init
+ROOT
     fi
     gcc -static -O2 -Wall -Wextra -Werror "${flags[@]}" "$4/ut-ffs-echo.c" -o "$root/bin/ut-ffs-echo" "${libs[@]}"
     install -m 0755 /dev/stdin "$root/bin/ut-ffs-start" <<'FFS'
@@ -140,6 +179,7 @@ printf 0x0525 > idVendor && printf 0xa4a3 > idProduct &&
 "$B" mkdir -p strings/0x409 configs/c.1 functions/ffs.utprobe /dev/ut-ffs || exit 1
 tag=NX627J-UT-PID1-FFS
 [ ! -f /etc/ut-ffs-stream ] || tag=NX627J-UT-FFS-STREAM
+[ ! -f /etc/ut-ffs-root ] || tag=NX627J-UT-FFS-ROOT
 printf '%s' "$tag" > strings/0x409/product &&
 printf '%s' "$tag" > strings/0x409/serialnumber || exit 1
 stage=MOUNT

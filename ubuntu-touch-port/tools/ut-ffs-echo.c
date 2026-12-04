@@ -9,7 +9,12 @@
 #include <unistd.h>
 #ifdef UT_STREAM
 #include <openssl/evp.h>
+#ifdef UT_ROOT
+#define STREAM_BYTES 921702400u
+#define ROOT_SHA "59ac3a7dbc445985f18d79704351952b9a11785384c1e64fee51c0f41765b10b"
+#else
 #define STREAM_BYTES (8u * 1024u * 1024u)
+#endif
 #endif
 
 struct endpoints {
@@ -100,21 +105,77 @@ static int receive_exact(int fd, unsigned char *p, size_t size)
 }
 
 /* Fixed-size synthetic probe: digest header, 8 MiB payload, then status + digest. */
-static int stream_one(int input, int output)
+static int stream_one(int input, int output, int wait_for_boot)
 {
+#ifndef UT_ROOT
+    (void)wait_for_boot;
+#endif
     static unsigned char chunk[65536];
     unsigned char expected[32], reply[33];
     if (receive_exact(input, expected, sizeof expected)) return -1;
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     int ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
-    for (size_t n = 0; ok && n < STREAM_BYTES; n += sizeof chunk)
-        ok = !receive_exact(input, chunk, sizeof chunk) && EVP_DigestUpdate(ctx, chunk, sizeof chunk);
+#ifdef UT_ROOT
+    char pinned[65] = {0};
+    for (size_t i = 0; i < 32; ++i) snprintf(pinned + i * 2, 3, "%02x", expected[i]);
+    if (strcmp(pinned, ROOT_SHA)) ok = 0;
+    int run_dir = wait_for_boot ? open("/run", O_RDONLY | O_DIRECTORY) : -1;
+    if (wait_for_boot && run_dir < 0) ok = 0;
+    FILE *sink = ok ? fopen("/run/ut-image/root.squashfs", "wbx") : NULL;
+    ok = ok && sink;
+#endif
+    for (size_t n = 0; ok && n < STREAM_BYTES; n += sizeof chunk) {
+        size_t len = STREAM_BYTES - n < sizeof chunk ? STREAM_BYTES - n : sizeof chunk;
+        ok = !receive_exact(input, chunk, len) && EVP_DigestUpdate(ctx, chunk, len);
+#ifdef UT_ROOT
+        if (ok) ok = fwrite(chunk, 1, len, sink) == len;
+#endif
+    }
+#ifdef UT_ROOT
+    if (sink && fclose(sink)) ok = 0;
+#endif
     unsigned int digest_size = 0;
     if (ok) ok = EVP_DigestFinal_ex(ctx, reply + 1, &digest_size) && digest_size == 32;
     EVP_MD_CTX_free(ctx);
+#ifdef UT_ROOT
+    if (!ok) {
+        if (sink) unlink("/run/ut-image/root.squashfs");
+        if (run_dir >= 0) close(run_dir);
+        return -1;
+    }
+#else
     if (!ok) return -1;
+#endif
     reply[0] = memcmp(expected, reply + 1, 32) != 0;
-    return send_record(output, reply, sizeof reply);
+    int rc = send_record(output, reply, sizeof reply);
+#ifdef UT_ROOT
+    if (rc || reply[0] || link("/run/ut-image/root.squashfs", "/run/ut-image/verified")) {
+        unlink("/run/ut-image/root.squashfs");
+        if (run_dir >= 0) close(run_dir);
+        return -1;
+    }
+    if (!wait_for_boot) return 0;
+    static const char marker[] = "NX627J-UT-FULL-ROOT-OK\n";
+    for (unsigned i = 0; i < 180; ++i) {
+        char result[sizeof marker] = {0};
+        int fd = openat(run_dir, "ut-root-result", O_RDONLY | O_NOFOLLOW);
+        FILE *f = fd >= 0 ? fdopen(fd, "r") : NULL;
+        if (fd >= 0 && !f) close(fd);
+        if (f) {
+            size_t got = fread(result, 1, sizeof result, f);
+            fclose(f);
+            if (got == sizeof marker - 1 && !memcmp(result, marker, got)) {
+                close(run_dir);
+                return send_record(output, marker, got);
+            }
+        }
+        sleep(1);
+    }
+    close(run_dir);
+    return -1;
+#else
+    return rc;
+#endif
 }
 #endif
 
@@ -122,7 +183,7 @@ int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--pipe-test")) return echo_one(0, 1) != 0;
 #ifdef UT_STREAM
-    if (argc == 2 && !strcmp(argv[1], "--stream-test")) return stream_one(0, 1) != 0;
+    if (argc == 2 && !strcmp(argv[1], "--stream-test")) return stream_one(0, 1, 0) != 0;
 #endif
     if (argc == 2 && !strcmp(argv[1], "--descriptor-test")) return register_ffs(1);
     if (argc != 1) return 2;
@@ -141,7 +202,7 @@ int main(int argc, char **argv)
         if (n != sizeof event) { perror("FFS control"); return 1; }
         if (event.type == FUNCTIONFS_ENABLE) {
 #ifdef UT_STREAM
-            while (!stream_one(out, in)) { }
+            while (!stream_one(out, in, 1)) { }
 #else
             if (echo_one(out, in)) perror("FFS echo");
             else fputs("NX627J-UT-FFS-ECHO-OK\n", stderr);

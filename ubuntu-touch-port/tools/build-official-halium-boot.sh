@@ -73,7 +73,8 @@ def parse(image):
             require(ovo == p, 'recovery_dtbo offset 与页对齐不符')
         segments[name] = (p, size)
         p += (size + page - 1) // page * page
-    text = (image[64:576] + image[608:1632]).split(b'\0', 1)[0]
+    # mkbootimg terminates the 512-byte field before continuing in extra_cmdline.
+    text = image[64:576].split(b'\0', 1)[0] + image[608:1632].split(b'\0', 1)[0]
     return layout, segments, text, p
 
 def digest(data):
