@@ -39,7 +39,8 @@ sudo tee "$MNT/lib/systemd/systemd" >/dev/null <<'EOF'
 #!/bin/busybox sh
 echo "BENCH: switch_root succeeded, stub systemd is PID 1 (pid=$$)" >/dev/console
 echo "BENCH: root is now the ext4 partition" >/dev/console
-ls / >/dev/console 2>&1
+/bin/busybox ls -l /usr/local/bin/ut-status /etc/systemd/system/ut-status.service >/dev/console 2>&1
+readlink /etc/systemd/system/multi-user.target.wants/ut-status.service >/dev/console 2>&1
 while :; do /bin/busybox sleep 3600; done
 EOF
 sudo chmod 0755 "$MNT/lib/systemd/systemd" "$MNT/bin/busybox"

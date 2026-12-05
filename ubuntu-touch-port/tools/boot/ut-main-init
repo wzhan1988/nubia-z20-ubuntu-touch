@@ -141,7 +141,25 @@ if [ "$m" = 1 ]; then
     # The mount points must exist inside the new root before the moves, otherwise
     # move fails silently and the new PID 1 has no /dev/console, which the kernel
     # reports as "Attempted to kill init".
-    for d in dev proc sys; do
+    # Hand the running system a way to keep reporting. The new root is writable, so the
+# reporter and its unit are dropped in here: the 5 GiB system partition stays as it
+# is, and every later boot can describe itself without another image rewrite.
+if [ "$s" = 1 ]; then
+    "$B" mkdir -p /newroot/usr/local/bin /newroot/etc/systemd/system/multi-user.target.wants 2>/dev/null || :
+    if [ -f /lib/ut-status ]; then
+        "$B" cp /lib/ut-status /newroot/usr/local/bin/ut-status 2>/dev/null || :
+        "$B" chmod 0755 /newroot/usr/local/bin/ut-status 2>/dev/null || :
+    fi
+    if [ -f /lib/ut-status.service ]; then
+        "$B" cp /lib/ut-status.service /newroot/etc/systemd/system/ut-status.service 2>/dev/null || :
+        "$B" chmod 0644 /newroot/etc/systemd/system/ut-status.service 2>/dev/null || :
+        "$B" ln -sf /etc/systemd/system/ut-status.service \
+            /newroot/etc/systemd/system/multi-user.target.wants/ut-status.service 2>/dev/null || :
+    fi
+    say "injected ut-status: $([ -f /newroot/usr/local/bin/ut-status ] && echo yes || echo no)"
+fi
+
+for d in dev proc sys; do
         "$B" mkdir -p /newroot/$d 2>/dev/null || :
         "$B" mount -o move /$d /newroot/$d 2>/dev/null || say "move /$d failed"
     done

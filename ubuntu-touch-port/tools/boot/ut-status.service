@@ -1,0 +1,15 @@
+[Unit]
+Description=Report Ubuntu Touch bring-up status over the USB product string
+# Ubuntu Touch only talks to us through this string, so it must survive even when
+# the rest of the boot is broken: no ordering on network, no ordering on the
+# container, just run late enough that systemd has settled.
+DefaultDependencies=no
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+# Let the container and the display stack have their chance first.
+ExecStartPre=/bin/sleep 20
+ExecStart=/usr/local/bin/ut-status
+TimeoutStartSec=180
+RemainAfterExit=yes
