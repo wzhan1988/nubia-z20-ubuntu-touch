@@ -50,21 +50,19 @@ if [[ ${6:-0} == 1 ]]; then
     install -m 0644 "$4/ut-lxc-config.sample" "$root/var/lib/lxc/android/config"
     install -m 0755 "$4/ut-prepare-android-namespace.sh" "$root/usr/bin/ut-prepare-android-namespace.sh"
     install -m 0755 "$4/patch-ut-lxc-config.sh" "$root/usr/bin/patch-ut-lxc-config.sh"
+    install -m 0755 "$4/ut-report-gadget.sh" "$root/bin/ut-report-gadget.sh"
     install -m 0755 /dev/stdin "$root/bin/ut-prep-run" <<'PREPRUN'
 #!/bin/busybox sh
 B=/bin/busybox
 "$B" mkdir -p /run
-tag=/run/ut-prep-tag
-"$B" rm -f "$tag"
 if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
-    printf 'PREP-OK\n' > "$tag"
+    /bin/ut-report-gadget.sh PREP-OK
 else
-    printf 'PREP-FAIL\n' > "$tag"
     r=$("$B" sed -n 's/.*reason=\([a-z0-9-]*\).*/\1/p' /run/prep.out | "$B" tail -1)
-    [ -z "$r" ] || printf 'PREP-FAIL-%s\n' "$r" > "$tag"
+    [ -z "$r" ] && r=unknown
+    /bin/ut-report-gadget.sh "PREP-FAIL-$r"
 fi
-"$B" cat /run/prep.out > /dev/console
-"$B" cat "$tag"
+"$B" cat /run/prep.out > /dev/console 2>/dev/null
 PREPRUN
 fi
 mknod -m 600 "$root/dev/console" c 5 1
@@ -82,9 +80,34 @@ fail() {
 exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
 INIT
 if [[ ${6:-0} == 1 ]]; then
-    # Hook runs before systemd; the default /init stays byte-identical.
-    sed -i '/^exec \/lib\/systemd\/systemd/i [ -x \/bin\/ut-prep-run ] && \/bin\/ut-prep-run' "$root/init"
-    grep -q 'ut-prep-run' "$root/init"
+    # Report-first init: the USB product string carries the boot stage, so the
+    # board test gets a positive signal even when a later stage hangs.
+    install -m 0755 /dev/stdin "$root/init" <<'INITP'
+#!/bin/busybox sh
+B=/bin/busybox
+say() { printf '%s\n' "$1" > /dev/console 2>/dev/null; :; }
+tag() { say "NX627J-UT-TAG: $1"; /bin/ut-report-gadget.sh "$1" >/dev/null 2>&1; :; }
+fail() {
+    say "NX627J-UT-RAM-INIT-FAIL: $1"
+    tag "FAIL-$1"
+    while :; do "$B" sleep 60; done
+}
+"$B" mount -t proc proc /proc || fail proc
+"$B" mount -t sysfs sysfs /sys || fail sysfs
+tag ALIVE
+"$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
+"$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null
+"$B" mount -t devpts devpts /dev/pts 2>/dev/null
+"$B" mkdir -p /run /tmp /dev/shm
+"$B" mount -t tmpfs tmpfs /run 2>/dev/null
+if [ -x /bin/ut-prep-run ]; then
+    tag PREP-RUN
+    /bin/ut-prep-run || true
+fi
+tag PREP-DONE
+exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
+INITP
+    grep -q 'ut-report-gadget' "$root/init"
 fi
 install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'CHECK'
 #!/bin/busybox sh
