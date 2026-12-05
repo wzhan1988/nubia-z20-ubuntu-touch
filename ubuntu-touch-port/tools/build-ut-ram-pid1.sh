@@ -45,22 +45,38 @@ extract = runpy.run_path(sys.argv[3])['busybox_from']
 p = Path(sys.argv[2]); p.write_bytes(extract(gzip.decompress(Path(sys.argv[1]).read_bytes()))); p.chmod(0o755)
 PY
 if [[ ${6:-0} == 1 ]]; then
-    # Opt-in only: default archives stay byte-identical.
-    install -d "$root/android" "$root/var/lib/lxc/android" "$root/usr/bin"
+    # Opt-in only: the default archive stays byte-identical, including /init.
+    # The proven PID 1 check and RNDIS bind are left untouched; prep runs as an
+    # ExecStartPost drop-in so a working tag exists before prep can hang.
+    install -d "$root/android" "$root/var/lib/lxc/android" "$root/usr/bin" \
+        "$root/etc/systemd/system/ut-ram-check.service.d"
     install -m 0644 "$4/ut-lxc-config.sample" "$root/var/lib/lxc/android/config"
     install -m 0755 "$4/ut-prepare-android-namespace.sh" "$root/usr/bin/ut-prepare-android-namespace.sh"
     install -m 0755 "$4/patch-ut-lxc-config.sh" "$root/usr/bin/patch-ut-lxc-config.sh"
-    install -m 0755 "$4/ut-report-gadget.sh" "$root/bin/ut-report-gadget.sh"
+    install -m 0644 /dev/stdin \
+        "$root/etc/systemd/system/ut-ram-check.service.d/zz-prep.conf" <<'DROPIN'
+[Service]
+ExecStartPost=/bin/ut-prep-run
+DROPIN
     install -m 0755 /dev/stdin "$root/bin/ut-prep-run" <<'PREPRUN'
 #!/bin/busybox sh
 B=/bin/busybox
-"$B" mkdir -p /run
+g=/sys/kernel/config/usb_gadget/ut_ram_pid1
+settag() {
+    [ -d "$g" ] || return 1
+    u=$("$B" cat "$g/UDC" 2>/dev/null)
+    [ -z "$u" ] || printf '\n' > "$g/UDC" 2>/dev/null || :
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    [ -z "$u" ] || { "$B" sleep 1; printf '%s' "$u" > "$g/UDC" 2>/dev/null || :; }
+}
+settag PREP-RUN
 if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
-    /bin/ut-report-gadget.sh PREP-OK
+    settag PREP-OK
 else
     r=$("$B" sed -n 's/.*reason=\([a-z0-9-]*\).*/\1/p' /run/prep.out | "$B" tail -1)
     [ -z "$r" ] && r=unknown
-    /bin/ut-report-gadget.sh "PREP-FAIL-$r"
+    settag "PREP-FAIL-$r"
 fi
 "$B" cat /run/prep.out > /dev/console 2>/dev/null
 PREPRUN
@@ -79,45 +95,6 @@ fail() {
 "$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
 INIT
-if [[ ${6:-0} == 1 ]]; then
-    # Report-first init: the USB product string carries the boot stage, so the
-    # board test gets a positive signal even when a later stage hangs.
-    install -m 0755 /dev/stdin "$root/init" <<'INITP'
-#!/bin/busybox sh
-B=/bin/busybox
-say() { printf '%s\n' "$1" > /dev/console 2>/dev/null; :; }
-tag() { say "NX627J-UT-TAG: $1"; /bin/ut-report-gadget.sh "$1" >/dev/null 2>&1; :; }
-fail() {
-    say "NX627J-UT-RAM-INIT-FAIL: $1"
-    tag "FAIL-$1"
-    while :; do "$B" sleep 60; done
-}
-"$B" mount -t proc proc /proc || fail proc
-"$B" mount -t sysfs sysfs /sys || fail sysfs
-"$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
-"$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null
-"$B" mount -t devpts devpts /dev/pts 2>/dev/null
-"$B" mkdir -p /run /tmp /dev/shm
-"$B" mount -t tmpfs tmpfs /run 2>/dev/null
-# DWC3 probes asynchronously: /sys/class/udc stays empty for the first seconds
-# and binding without a UDC fails silently. No tag can exist before this.
-n=0
-while [ "$n" -lt 30 ]; do
-    set -- $("$B" ls /sys/class/udc 2>/dev/null)
-    [ -n "${1:-}" ] && break
-    "$B" sleep 1
-    n=$((n + 1))
-done
-tag ALIVE
-if [ -x /bin/ut-prep-run ]; then
-    tag PREP-RUN
-    /bin/ut-prep-run || true
-fi
-tag PREP-DONE
-exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
-INITP
-    grep -q 'ut-report-gadget' "$root/init"
-fi
 install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'CHECK'
 #!/bin/busybox sh
 B=/bin/busybox
