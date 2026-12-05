@@ -78,13 +78,14 @@ say "configfs=$cfg gadget-dir=$([ -d "$g" ] && echo yes || echo no) acm=$acm"
 # any probing so that "no tag at all" stays a distinct, meaningful outcome. The
 # string is written before the first bind, so this step needs no unbind/rebind.
 if [ "$cfg" = 1 ]; then
-    printf '%s' "NX627J-UT-P0-init" > "$g/strings/0x409/product" 2>/dev/null || :
-    printf '%s' "NX627J-UT-P0-init" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    printf '%s' "NX627J-UT-P0-a$acm" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-UT-P0-a$acm" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
 fi
 i=0
 while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
     for u in /sys/class/udc/*; do
-        if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null; then
+        if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null &&
+           [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ]; then
             udc=${u##*/}
             i=99
             break
@@ -94,7 +95,29 @@ while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
     "$B" sleep 1
     i=$((i + 1))
 done
-say "udc=$udc"
+# A composite that the controller rejects leaves UDC empty, and an empty UDC means
+# every tag below is silently dropped. ACM is the newest and least proven function
+# here, so give it up before giving up the reporting channel.
+if [ "$cfg" = 1 ] && [ -z "$udc" ] && [ "$acm" = 1 ]; then
+    say "bind with acm failed, retrying without it"
+    "$B" rm -f "$g/configs/c.1/acm.GS0" 2>/dev/null || :
+    acm=0
+    i=0
+    while [ "$i" -lt 30 ]; do
+        for u in /sys/class/udc/*; do
+            if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null &&
+               [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ]; then
+                udc=${u##*/}
+                i=99
+                break
+            fi
+        done
+        [ "$i" = 99 ] && break
+        "$B" sleep 1
+        i=$((i + 1))
+    done
+fi
+say "udc=$udc acm=$acm"
 # Hold the first enumeration as well, so a slow host still sees it.
 [ "$cfg" = 1 ] && [ -n "$udc" ] && "$B" sleep 10
 
