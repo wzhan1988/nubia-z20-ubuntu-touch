@@ -50,6 +50,9 @@ if [[ ${6:-0} == 1 ]]; then
     # ExecStartPost drop-in so a working tag exists before prep can hang.
     install -d "$root/android" "$root/var/lib/lxc/android" "$root/usr/bin" \
         "$root/etc/systemd/system/ut-ram-check.service.d"
+    # The ramdisk has busybox but no applet links and no /bin/sh, so a script
+    # with a #!/bin/sh shebang cannot even start.
+    ln -sf busybox "$root/bin/sh"
     install -m 0644 "$4/ut-lxc-config.sample" "$root/var/lib/lxc/android/config"
     install -m 0755 "$4/ut-prepare-android-namespace.sh" "$root/usr/bin/ut-prepare-android-namespace.sh"
     install -m 0755 "$4/patch-ut-lxc-config.sh" "$root/usr/bin/patch-ut-lxc-config.sh"
@@ -61,6 +64,10 @@ DROPIN
     install -m 0755 /dev/stdin "$root/bin/ut-prep-run" <<'PREPRUN'
 #!/bin/busybox sh
 B=/bin/busybox
+"$B" mkdir -p /run/bb
+"$B" --install -s /run/bb 2>/dev/null || :
+PATH=/run/bb:/usr/bin:/bin
+export PATH
 g=/sys/kernel/config/usb_gadget/ut_ram_pid1
 settag() {
     [ -d "$g" ] || return 1
@@ -75,7 +82,10 @@ if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
     settag PREP-OK
 else
     r=$("$B" sed -n 's/.*reason=\([a-z0-9-]*\).*/\1/p' /run/prep.out | "$B" tail -1)
-    [ -z "$r" ] && r=unknown
+    if [ -z "$r" ]; then
+        r=$("$B" tail -1 /run/prep.out 2>/dev/null | "$B" tr -cd 'A-Za-z0-9' | "$B" cut -c1-24)
+        [ -z "$r" ] && r=noout
+    fi
     settag "PREP-FAIL-$r"
 fi
 "$B" cat /run/prep.out > /dev/console 2>/dev/null
