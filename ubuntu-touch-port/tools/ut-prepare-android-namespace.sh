@@ -17,13 +17,18 @@ root=${root%/}
 say() { printf '%s\n' "$*"; }
 fail() { say "$*"; exit 1; }
 
+# busybox has no mountpoint(1); the initramfs only ships busybox.
+is_mountpoint() {
+    awk -v p="$1" '$2 == p { found = 1 } END { exit !found }' /proc/mounts
+}
+
 android=$root/android
 vendor=$android/vendor
 
 [ -d "$android" ] || fail "UT-PREP-VENDOR-FAIL reason=no-android-dir path=$android"
 
 # --- 1. vendor ------------------------------------------------------------
-if mountpoint -q "$vendor" && [ "$(ls -A "$vendor" 2>/dev/null | wc -l)" -gt 0 ]; then
+if is_mountpoint "$vendor" && [ "$(ls -A "$vendor" 2>/dev/null | wc -l)" -gt 0 ]; then
     say "UT-PREP-VENDOR-SKIP reason=already-mounted"
 else
     src=${UT_VENDOR_SRC:-}
@@ -65,7 +70,7 @@ fw_src=$vendor/firmware
 fw_dst=$root/lib/firmware
 if [ ! -d "$fw_src" ]; then
     say "UT-PREP-FW-SKIP reason=no-vendor-firmware"
-elif mountpoint -q "$fw_dst"; then
+elif is_mountpoint "$fw_dst"; then
     say "UT-PREP-FW-SKIP reason=already-mounted"
 else
     mkdir -p "$fw_dst"
