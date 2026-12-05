@@ -181,6 +181,18 @@ if [ "$s" = 1 ]; then
         "$B" cp /lib/ut-status /newroot/usr/local/bin/ut-status 2>/dev/null || :
         "$B" chmod 0755 /newroot/usr/local/bin/ut-status 2>/dev/null || :
     fi
+    # Two units in the boot path run Python helpers, and Python 3.12 cannot start
+    # on this kernel: replace both so the container and AppArmor stop failing.
+    if [ -f /lib/ut-mount-apexes ]; then
+        "$B" cp /lib/ut-mount-apexes /newroot/usr/local/bin/ut-mount-apexes 2>/dev/null || :
+        "$B" chmod 0755 /newroot/usr/local/bin/ut-mount-apexes 2>/dev/null || :
+        "$B" mkdir -p /newroot/etc/systemd/system/lxc-android-config-mount-apexes.service.d 2>/dev/null || :
+        printf '%s\n' '[Service]' 'ExecStart=' 'ExecStart=/usr/local/bin/ut-mount-apexes' \
+            > /newroot/etc/systemd/system/lxc-android-config-mount-apexes.service.d/zz-shell.conf 2>/dev/null || :
+        "$B" mkdir -p /newroot/etc/systemd/system/apparmor.service.d 2>/dev/null || :
+        printf '%s\n' '[Service]' 'ExecStartPre=' \
+            > /newroot/etc/systemd/system/apparmor.service.d/zz-no-python.conf 2>/dev/null || :
+    fi
     for u in ut-status.service ut-shell.service; do
         [ -f "/lib/$u" ] || continue
         "$B" cp "/lib/$u" "/newroot/etc/systemd/system/$u" 2>/dev/null || :

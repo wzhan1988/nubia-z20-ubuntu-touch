@@ -1,0 +1,55 @@
+#!/bin/sh
+# Shell stand-in for mount-apexes.py.
+#
+# The rootfs ships Python 3.12, which crashes during interpreter initialisation on
+# this 4.14 kernel (wild store from a garbage pointer), so every Python helper in
+# the boot path fails with SIGSEGV. LXC Android config requires the APEX mount
+# unit, and that unit is a Python script, which is what actually kept the Android
+# container from starting.
+#
+# On this GSI the preinstalled APEXes are already unpacked directories, so the
+# mount is a read-only bind. Archived .apex files are handled by a plain loop mount
+# as a best effort; the flattened case is the one that matters here.
+APEX_ROOT=/android/apex
+rc=0
+
+say() {
+    echo "ut-mount-apexes: $*" >&2
+}
+
+mkdir -p "$APEX_ROOT" || exit 1
+
+# /android is the read-only GSI, so /android/apex cannot take mounts until it is a
+# writable filesystem of its own. Android does the same: /apex is a tmpfs and the
+# preinstalled APEXes are bind-mounted into it.
+if ! grep -q " $APEX_ROOT tmpfs " /proc/mounts 2>/dev/null; then
+    mount -t tmpfs -o mode=0755 tmpfs "$APEX_ROOT" || { say "tmpfs mount failed"; exit 1; }
+    say "tmpfs mounted on $APEX_ROOT"
+fi
+
+for base in /android/system/apex /android/system_ext/apex; do
+    [ -d "$base" ] || continue
+    for entry in "$base"/*; do
+        [ -e "$entry" ] || continue
+        name=${entry##*/}
+        case "$name" in
+            *_compressed.apex) continue ;;
+        esac
+        if [ -d "$entry" ]; then
+            target=$APEX_ROOT/$name
+            mkdir -p "$target" || { rc=1; continue; }
+            mount -o bind,ro "$entry" "$target" || { say "bind failed: $name"; rc=1; }
+        elif [ -f "$entry" ]; then
+            case "$name" in
+                *.apex) ;;
+                *) say "skip unknown entry: $name"; continue ;;
+            esac
+            target=$APEX_ROOT/${name%.apex}
+            mkdir -p "$target" || { rc=1; continue; }
+            mount -o loop,ro "$entry" "$target" || { say "loop failed: $name"; rc=1; }
+        fi
+    done
+done
+
+say "done, mounted: $(ls -1 "$APEX_ROOT" 2>/dev/null | wc -l)"
+exit $rc
