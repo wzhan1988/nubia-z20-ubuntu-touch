@@ -1,0 +1,23 @@
+[Unit]
+Description=Root shell on the USB CDC-ACM serial port
+# This is the only interactive channel the board has during bring-up: no display,
+# no network, and an RNDIS interface the host refuses to bind. The port is created
+# by the gadget the initramfs builds, so wait for its device node and keep the
+# shell alive across gadget rebinds.
+DefaultDependencies=no
+After=dev-ttyGS0.device
+Wants=dev-ttyGS0.device
+IgnoreOnIsolate=yes
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -i
+StandardInput=tty
+TTYPath=/dev/ttyGS0
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

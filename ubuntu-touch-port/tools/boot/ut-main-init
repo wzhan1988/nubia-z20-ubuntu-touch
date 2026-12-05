@@ -14,6 +14,7 @@
 B=/bin/busybox
 g=/sys/kernel/config/usb_gadget/ut_mainline
 cfg=0
+acm=0
 udc=
 
 # Mirror every step to the console, but only when the kernel command line asks for
@@ -58,14 +59,21 @@ say "init reached, $bbver"
 # type before trusting the gadget to be real.
 say "proc/sys/dev mounted"
 if "$B" grep -q ' /sys/kernel/config configfs ' /proc/mounts 2>/dev/null; then
-    if "$B" mkdir -p "$g"/strings/0x409 "$g"/configs/c.1 "$g"/functions/rndis.usb0 2>/dev/null; then
+    "$B" mkdir -p "$g"/strings/0x409 "$g"/configs/c.1 2>/dev/null || :
+    if "$B" mkdir -p "$g"/functions/rndis.usb0 2>/dev/null && [ -d "$g/functions/rndis.usb0" ]; then
         cfg=1
         printf 0x0525 > "$g/idVendor" 2>/dev/null || :
         printf 0xa4a2 > "$g/idProduct" 2>/dev/null || :
         "$B" ln -s "$g/functions/rndis.usb0" "$g/configs/c.1/" 2>/dev/null || :
+        # CDC-ACM is additive: it gives the host a real serial console, and a kernel
+        # without USB_CONFIGFS_ACM costs only that console, never the reporting.
+        if "$B" mkdir -p "$g/functions/acm.GS0" 2>/dev/null && [ -d "$g/functions/acm.GS0" ]; then
+            "$B" ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || :
+            acm=1
+        fi
     fi
 fi
-say "configfs=$cfg gadget-dir=$([ -d "$g" ] && echo yes || echo no)"
+say "configfs=$cfg gadget-dir=$([ -d "$g" ] && echo yes || echo no) acm=$acm"
 # First enumeration only proves that /init ran on this kernel. It is emitted before
 # any probing so that "no tag at all" stays a distinct, meaningful outcome. The
 # string is written before the first bind, so this step needs no unbind/rebind.
@@ -150,12 +158,13 @@ if [ "$s" = 1 ]; then
         "$B" cp /lib/ut-status /newroot/usr/local/bin/ut-status 2>/dev/null || :
         "$B" chmod 0755 /newroot/usr/local/bin/ut-status 2>/dev/null || :
     fi
-    if [ -f /lib/ut-status.service ]; then
-        "$B" cp /lib/ut-status.service /newroot/etc/systemd/system/ut-status.service 2>/dev/null || :
-        "$B" chmod 0644 /newroot/etc/systemd/system/ut-status.service 2>/dev/null || :
-        "$B" ln -sf /etc/systemd/system/ut-status.service \
-            /newroot/etc/systemd/system/multi-user.target.wants/ut-status.service 2>/dev/null || :
-    fi
+    for u in ut-status.service ut-shell.service; do
+        [ -f "/lib/$u" ] || continue
+        "$B" cp "/lib/$u" "/newroot/etc/systemd/system/$u" 2>/dev/null || :
+        "$B" chmod 0644 "/newroot/etc/systemd/system/$u" 2>/dev/null || :
+        "$B" ln -sf "/etc/systemd/system/$u" \
+            "/newroot/etc/systemd/system/multi-user.target.wants/$u" 2>/dev/null || :
+    done
     say "injected ut-status: $([ -f /newroot/usr/local/bin/ut-status ] && echo yes || echo no)"
 fi
 
