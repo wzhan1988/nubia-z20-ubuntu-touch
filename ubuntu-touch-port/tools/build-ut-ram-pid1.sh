@@ -128,6 +128,37 @@ fi
 "$B" cat /run/prep.out > /dev/console 2>/dev/null
 PREPRUN
 fi
+if [[ ${UT_GFX_PROBE:-0} == 1 ]]; then
+    # Display probe, appended only when asked for so default builds stay
+    # byte-identical. Answers three questions with one boot: is fbdev registered,
+    # is the DSI connector connected, is there a backlight node. If fbdev exists
+    # the whole frame is filled white, which is the only end-to-end proof.
+    cat >> "$root/bin/ut-prep-run" <<'GFXPROBE'
+g=NOFB0
+[ -c /dev/fb0 ] && g=FB0
+d=noDSI
+if "$B" ls /sys/class/drm/card0-DSI-*/status >/dev/null 2>&1; then
+    for f in /sys/class/drm/card0-DSI-*/status; do
+        [ "$("$B" cat "$f" 2>/dev/null)" = connected ] && d=DSIconn
+    done
+    [ "$d" = noDSI ] && d=DSIdis
+fi
+b=noBL
+if "$B" ls /sys/class/backlight/*/brightness >/dev/null 2>&1; then
+    b=BL
+    for f in /sys/class/backlight/*/max_brightness; do
+        m=$("$B" cat "$f" 2>/dev/null)
+        t=${f%max_brightness}brightness
+        [ -n "$m" ] && printf %s "$m" > "$t" 2>/dev/null || :
+    done
+fi
+settag "PREP-OK-GFX-$g-$d-$b"
+if [ "$g" = FB0 ]; then
+    "$B" cat /dev/zero | "$B" tr "\000" "\377" | "$B" dd of=/dev/fb0 bs=1M count=16 2>/dev/null || :
+    settag "PREP-OK-GFX-WHITE"
+fi
+GFXPROBE
+fi
 mknod -m 600 "$root/dev/console" c 5 1
 mknod -m 666 "$root/dev/null" c 1 3
 install -m 0755 /dev/stdin "$root/init" <<'INIT'
@@ -160,8 +191,22 @@ if "$B" mkdir "$g" 2>/dev/null; then
     printf NX627J-UT-RAM-PID1-OK > strings/0x409/product &&
     printf NX627J-UT-RAM-PID1-OK > strings/0x409/serialnumber &&
     "$B" ln -s functions/rndis.usb0 configs/c.1/ || exit 1
-    for u in /sys/class/udc/*; do
-        if [ -e "$u" ] && printf '%s' "${u##*/}" > UDC; then break; fi
+    # DWC3 probes asynchronously: /sys/class/udc can still be empty when this
+    # runs, and a single failed bind is permanent (the gadget then never
+    # enumerates, which is indistinguishable from a kernel that never booted).
+    # Evidence: the same image reports in 21 s on one boot and stays silent on
+    # the next. Wait up to 30 s before giving up.
+    i=0
+    while [ "$i" -lt 30 ]; do
+        for u in /sys/class/udc/*; do
+            if [ -e "$u" ] && printf '%s' "${u##*/}" > UDC 2>/dev/null; then
+                i=99
+                break
+            fi
+        done
+        [ "$i" = 99 ] && break
+        "$B" sleep 1
+        i=$((i + 1))
     done
 fi
 CHECK
@@ -185,6 +230,61 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/console
 UNIT
+if [[ ${UT_PSTORE_PROBE:-0} == 1 ]]; then
+    # Independent unit, opt-in only. The proven ut-prep-run is left untouched so
+    # that "the log channel works" and "the previous change was fine" stay
+    # separable. Reads the kernel log the boot chain kept in ramoops and streams
+    # it through the USB product string, 14 characters per tag.
+    install -m 0755 /dev/stdin "$root/bin/ut-pstore-report" <<'PSTORE'
+#!/bin/busybox sh
+B=/bin/busybox
+"$B" mkdir -p /run/bb
+"$B" --install -s /run/bb 2>/dev/null || :
+PATH=/run/bb:/usr/bin:/bin
+export PATH
+g=/sys/kernel/config/usb_gadget/ut_ram_pid1
+settag() {
+    [ -d "$g" ] || return 1
+    u=$("$B" cat "$g/UDC" 2>/dev/null)
+    [ -z "$u" ] || printf '\n' > "$g/UDC" 2>/dev/null || :
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    [ -z "$u" ] || { "$B" sleep 1; printf '%s' "$u" > "$g/UDC" 2>/dev/null || :; }
+}
+"$B" sleep 20
+if "$B" ls /sys/fs/pstore/console-ramoops* >/dev/null 2>&1; then
+    "$B" cat /sys/fs/pstore/console-ramoops* 2>/dev/null | "$B" tail -c 500 | "$B" tr -cd "A-Za-z0-9" > /run/pst.txt
+    n=0
+    while [ "$n" -lt 36 ]; do
+        c=$("$B" cut -c$((n * 14 + 1))-$((n * 14 + 14)) /run/pst.txt)
+        [ -n "$c" ] || break
+        settag "L$n-$c"
+        "$B" sleep 2
+        n=$((n + 1))
+    done
+    settag "PSTORE-$n"
+else
+    settag "PSTORE-none"
+fi
+PSTORE
+    install -m 0644 /dev/stdin "$root/etc/systemd/system/ut-pstore-report.service" <<'UNIT'
+[Unit]
+Description=Stream the previous boot kernel log from pstore
+DefaultDependencies=no
+After=ut-ram-check.service
+Requires=ut-ram-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/ut-pstore-report
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+UNIT
+    install -d "$root/etc/systemd/system/ut-ram.target.wants"
+    ln -sf /etc/systemd/system/ut-pstore-report.service \
+        "$root/etc/systemd/system/ut-ram.target.wants/ut-pstore-report.service"
+fi
 if [[ $5 == ffs || $5 == ffs-stream || $5 == ffs-root || $5 == ffs-root-binder || $5 == ffs-ufs-status ]]; then
     # Keep the default archive byte-identical. Change only the opt-in path.
     sed -i '/^# Optional hardware secondary signal/i\
