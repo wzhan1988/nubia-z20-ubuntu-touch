@@ -335,6 +335,17 @@ if [ -x /run/ut-binder-check ]; then
     fi
     tail -c 3000 /run/ut-binder-result >>/run/ut-diag-halium
 fi
+# Optional result from this boot's trusted launcher; never infer IPC from root OK.
+init_binder=not-run
+if [ -f /run/ut-init-binder.status ] && [ ! -L /run/ut-init-binder.status ]; then
+    case $(cat /run/ut-init-binder.status) in
+        init_binder=passed) init_binder=passed ;;
+        init_binder=timeout) init_binder=timeout ;;
+        init_binder=instance-ended) init_binder=instance-ended ;;
+        *) init_binder=failed ;;
+    esac
+fi
+printf 'init_binder=%s\n' "$init_binder" >>/run/ut-diag-halium
 printf 'NX627J-UT-FULL-ROOT-OK\n' >/run/ut-root-result.tmp
 mv /run/ut-root-result.tmp /run/ut-root-result
 REPORT
