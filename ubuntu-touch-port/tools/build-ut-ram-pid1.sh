@@ -86,7 +86,7 @@ if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
         "$B" mkdir -p /android/data/local/tmp
         "$B" cp /usr/bin/ut-hwc-probe /android/data/local/tmp/ut-hwc-probe 2>/dev/null || :
         res=$(LD_LIBRARY_PATH=/system/lib64:/system/apex/com.android.runtime/lib64/bionic:/vendor/lib64:/vendor/lib64/hw:/system/lib64/vndk-sp \
-              "$B" timeout -k 1 25 "$B" chroot /android \
+              "$B" timeout 25 "$B" chroot /android \
               /system/bin/bootstrap/linker64 /data/local/tmp/ut-hwc-probe 2>&1)
         if [ $? -eq 0 ]; then
             settag PREP-OK-HWC-OK
