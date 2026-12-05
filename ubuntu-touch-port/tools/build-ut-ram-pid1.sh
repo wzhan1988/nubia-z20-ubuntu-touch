@@ -94,12 +94,21 @@ fail() {
 }
 "$B" mount -t proc proc /proc || fail proc
 "$B" mount -t sysfs sysfs /sys || fail sysfs
-tag ALIVE
 "$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 "$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null
 "$B" mount -t devpts devpts /dev/pts 2>/dev/null
 "$B" mkdir -p /run /tmp /dev/shm
 "$B" mount -t tmpfs tmpfs /run 2>/dev/null
+# DWC3 probes asynchronously: /sys/class/udc stays empty for the first seconds
+# and binding without a UDC fails silently. No tag can exist before this.
+n=0
+while [ "$n" -lt 30 ]; do
+    set -- $("$B" ls /sys/class/udc 2>/dev/null)
+    [ -n "${1:-}" ] && break
+    "$B" sleep 1
+    n=$((n + 1))
+done
+tag ALIVE
 if [ -x /bin/ut-prep-run ]; then
     tag PREP-RUN
     /bin/ut-prep-run || true
