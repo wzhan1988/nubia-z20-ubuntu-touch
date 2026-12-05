@@ -109,7 +109,9 @@ if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
             settag PREP-OK-HWC-OK
         else
             r=$(printf '%s' "$res" | "$B" head -1 | "$B" tr -cd 'A-Za-z0-9' | "$B" cut -c1-20)
-            [ -z "$r" ] && r=noout
+            # Empty output means the exec never reached printf; the exit code is
+            # then the only evidence (126 perm, 127 not-found, 139 segv, ...).
+            [ -z "$r" ] && r="rc$hrc"
             settag "PREP-OK-HWC-ERR-$r"
         fi
     else
