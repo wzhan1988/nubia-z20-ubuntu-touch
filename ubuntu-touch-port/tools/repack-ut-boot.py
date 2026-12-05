@@ -84,6 +84,7 @@ def main():
     ap.add_argument('base', help='known-good boot image to imitate')
     ap.add_argument('--kernel', help='replacement Image (raw arm64 Image)')
     ap.add_argument('--ramdisk', help='replacement ramdisk (gzip cpio)')
+    ap.add_argument('--cmdline', help='replacement kernel cmdline (NUL padded)')
     ap.add_argument('-o', '--output', help='output image (required with --kernel)')
     a = ap.parse_args()
 
@@ -111,6 +112,11 @@ def main():
         raise SystemExit('replacement does not look like an arm64 Image')
     old_kernel = len(parts['kernel'])
     parts['kernel'] = new_kernel
+    if a.cmdline:
+        cb = a.cmdline.encode()
+        if len(cb) > 511:
+            raise SystemExit('cmdline longer than 511 bytes')
+        fields['cmdline'] = cb + b'\0' * (512 - len(cb))
     if a.ramdisk:
         new_ram = open(a.ramdisk, 'rb').read()
         if new_ram[:2] != b'\x1f\x8b':

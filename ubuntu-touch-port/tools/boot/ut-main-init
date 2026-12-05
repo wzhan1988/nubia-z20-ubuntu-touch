@@ -1,0 +1,157 @@
+#!/bin/busybox sh
+# Mainline entry point, selected with rdinit=/bin/ut-main-init.
+#
+# Mounts the Ubuntu Touch root filesystem from a real partition and hands PID 1 to
+# that root's systemd.
+#
+# Reporting rules learned the hard way on this device:
+#   * configfs refuses string changes while the gadget is bound, so every change of
+#     the USB product string costs one unbind/rebind cycle, and macOS needs seconds
+#     to notice the new descriptor. Cycles are therefore few and each one is held.
+#   * a tag must carry the whole outcome of everything that ran before it, so a
+#     single delivered tag is enough to locate the failure. Silence between two
+#     tags is then the only thing that stays unexplained.
+B=/bin/busybox
+g=/sys/kernel/config/usb_gadget/ut_mainline
+cfg=0
+udc=
+
+# Mirror every step to the console, but only when the kernel command line asks for
+# it (ut_console=1). On this device there is no usable console, and writing to a
+# console tty nobody reads can block once the buffer fills, which would wedge the
+# very script that is supposed to report. Offline bench runs turn it on.
+want_console=0
+say() {
+    [ "$want_console" = 1 ] || return 0
+    echo "UT-MAIN: $*" >/dev/console 2>/dev/null || :
+}
+
+# Put one tag on the bus and keep the gadget idle for a while afterwards.
+tag() {
+    [ "$cfg" = 1 ] || return 1
+    [ -n "$udc" ] || return 1
+    [ -d "$g" ] || return 1
+    printf '\n' > "$g/UDC" 2>/dev/null || :
+    "$B" sleep 1
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-UT-$1" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    "$B" sleep 2
+    n=0
+    while [ "$n" -lt 5 ]; do
+        printf '%s' "$udc" > "$g/UDC" 2>/dev/null || :
+        [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ] && break
+        "$B" sleep 1
+        n=$((n + 1))
+    done
+    "$B" sleep 10
+}
+
+"$B" mount -t proc proc /proc 2>/dev/null || :
+"$B" grep -q 'ut_console=1' /proc/cmdline 2>/dev/null && want_console=1
+bbver=$("$B" 2>&1 | head -1)
+say "init reached, $bbver"
+"$B" mount -t sysfs sysfs /sys 2>/dev/null || :
+"$B" mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
+"$B" mkdir -p /sys/kernel/config
+"$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null || :
+# A plain directory also accepts writes to idVendor, so confirm the filesystem
+# type before trusting the gadget to be real.
+say "proc/sys/dev mounted"
+if "$B" grep -q ' /sys/kernel/config configfs ' /proc/mounts 2>/dev/null; then
+    if "$B" mkdir -p "$g"/strings/0x409 "$g"/configs/c.1 "$g"/functions/rndis.usb0 2>/dev/null; then
+        cfg=1
+        printf 0x0525 > "$g/idVendor" 2>/dev/null || :
+        printf 0xa4a2 > "$g/idProduct" 2>/dev/null || :
+        "$B" ln -s "$g/functions/rndis.usb0" "$g/configs/c.1/" 2>/dev/null || :
+    fi
+fi
+say "configfs=$cfg gadget-dir=$([ -d "$g" ] && echo yes || echo no)"
+# First enumeration only proves that /init ran on this kernel. It is emitted before
+# any probing so that "no tag at all" stays a distinct, meaningful outcome. The
+# string is written before the first bind, so this step needs no unbind/rebind.
+if [ "$cfg" = 1 ]; then
+    printf '%s' "NX627J-UT-P0-init" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-UT-P0-init" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+fi
+i=0
+while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
+    for u in /sys/class/udc/*; do
+        if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null; then
+            udc=${u##*/}
+            i=99
+            break
+        fi
+    done
+    [ "$i" = 99 ] && break
+    "$B" sleep 1
+    i=$((i + 1))
+done
+say "udc=$udc"
+# Hold the first enumeration as well, so a slow host still sees it.
+[ "$cfg" = 1 ] && [ -n "$udc" ] && "$B" sleep 10
+
+# Locate the root filesystem by partition name, never by a hardcoded block letter.
+root=
+i=0
+while [ "$i" -lt 20 ]; do
+    for u in /sys/class/block/*/uevent; do
+        "$B" grep -q 'PARTNAME=system$' "$u" 2>/dev/null || continue
+        d=/dev/$("$B" basename "$("$B" dirname "$u")")
+        if [ -b "$d" ]; then root=$d; break; fi
+    done
+    [ -n "$root" ] && break
+    "$B" sleep 1
+    i=$((i + 1))
+done
+p=0
+[ -n "$root" ] && p=1
+say "probe partition p=$p root=$root"
+
+# The archive has no /mnt, so mount onto a directory this script creates.
+m=0
+e=0
+if [ "$p" = 1 ]; then
+    "$B" mkdir -p /newroot
+    if out=$("$B" mount -o rw "$root" /newroot 2>&1); then
+        m=1
+    else
+        case "$out" in
+            *"Invalid argument"*) e=E ;;
+            *superblock*) e=S ;;
+            *"No such file"*) e=N ;;
+            *"Device or resource busy"*) e=B ;;
+            *) e=O ;;
+        esac
+    fi
+fi
+s=0
+[ "$m" = 1 ] && [ -x /newroot/lib/systemd/systemd ] && s=1
+say "probe mount m=$m err=$e systemd s=$s"
+
+# One tag carries the full probe: partition / mount / systemd. A mount failure
+# also appends its errno class, so the next run does not need another flash.
+if [ "$e" = 0 ]; then
+    tag "R$p$m$s"
+else
+    tag "R$p$m$s-$e"
+fi
+
+[ "$p" = 1 ] || { while :; do "$B" sleep 60; done; }
+if [ "$m" = 1 ]; then
+    # The mount points must exist inside the new root before the moves, otherwise
+    # move fails silently and the new PID 1 has no /dev/console, which the kernel
+    # reports as "Attempted to kill init".
+    for d in dev proc sys; do
+        "$B" mkdir -p /newroot/$d 2>/dev/null || :
+        "$B" mount -o move /$d /newroot/$d 2>/dev/null || say "move /$d failed"
+    done
+    # switch_root replaces this shell; if it ever returns, systemd did not start.
+    say "switching, pid=$$"
+    # exec is required: switch_root must run in PID 1 itself. Spawned as a child it
+    # refuses and prints usage, which on the device looks exactly like a hang.
+    # No extra argv either: busybox 1.22 parses options and rejects anything extra.
+    exec "$B" switch_root /newroot /lib/systemd/systemd
+    say "switch_root returned"
+    tag MAIN-SWITCH-RETURNED
+fi
+while :; do "$B" sleep 60; done
