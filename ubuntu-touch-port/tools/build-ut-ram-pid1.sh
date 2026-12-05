@@ -56,6 +56,7 @@ if [[ ${6:-0} == 1 ]]; then
     install -m 0644 "$4/ut-lxc-config.sample" "$root/var/lib/lxc/android/config"
     install -m 0755 "$4/ut-prepare-android-namespace.sh" "$root/usr/bin/ut-prepare-android-namespace.sh"
     install -m 0755 "$4/patch-ut-lxc-config.sh" "$root/usr/bin/patch-ut-lxc-config.sh"
+    install -m 0755 "$4/ut-hwc-probe" "$root/usr/bin/ut-hwc-probe"
     install -m 0644 /dev/stdin \
         "$root/etc/systemd/system/ut-ram-check.service.d/zz-prep.conf" <<'DROPIN'
 [Service]
@@ -79,7 +80,24 @@ settag() {
 }
 settag PREP-RUN
 if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
-    settag PREP-OK
+    # Vendor is mounted now: prove the HWC2 HAL module can actually be opened,
+    # not merely that the file exists. Bound by timeout so a hang still reports.
+    if [ -x /usr/bin/ut-hwc-probe ]; then
+        "$B" mkdir -p /android/data/local/tmp
+        "$B" cp /usr/bin/ut-hwc-probe /android/data/local/tmp/ut-hwc-probe 2>/dev/null || :
+        res=$(LD_LIBRARY_PATH=/system/lib64:/system/apex/com.android.runtime/lib64/bionic:/vendor/lib64:/vendor/lib64/hw:/system/lib64/vndk-sp \
+              "$B" timeout -k 1 25 "$B" chroot /android \
+              /system/bin/bootstrap/linker64 /data/local/tmp/ut-hwc-probe 2>&1)
+        if [ $? -eq 0 ]; then
+            settag PREP-OK-HWC-OK
+        else
+            r=$(printf '%s' "$res" | "$B" tr -cd 'A-Za-z0-9' | "$B" cut -c1-20)
+            [ -z "$r" ] && r=noout
+            settag "PREP-OK-HWC-ERR-$r"
+        fi
+    else
+        settag PREP-OK
+    fi
 else
     r=$("$B" sed -n 's/.*reason=\([a-z0-9-]*\).*/\1/p' /run/prep.out | "$B" tail -1)
     if [ -z "$r" ]; then
