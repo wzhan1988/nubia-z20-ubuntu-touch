@@ -85,13 +85,30 @@ if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
     if [ -x /usr/bin/ut-hwc-probe ]; then
         "$B" mkdir -p /android/data/local/tmp
         "$B" cp /usr/bin/ut-hwc-probe /android/data/local/tmp/ut-hwc-probe 2>/dev/null || :
-        res=$(LD_LIBRARY_PATH=/system/lib64:/system/apex/com.android.runtime/lib64/bionic:/vendor/lib64:/vendor/lib64/hw:/system/lib64/vndk-sp \
-              "$B" timeout 25 "$B" chroot /android \
-              /system/bin/bootstrap/linker64 /data/local/tmp/ut-hwc-probe 2>&1)
-        if [ $? -eq 0 ]; then
+        # No timeout(1) here: this ramdisk's busybox uses the old syntax and
+        # cannot exec through it. Bound the run with a polled background job.
+        res_file=/run/hwc.out
+        LD_LIBRARY_PATH=/system/lib64:/system/apex/com.android.runtime/lib64/bionic:/vendor/lib64:/vendor/lib64/hw:/system/lib64/vndk-sp \
+            "$B" chroot /android \
+            /system/bin/bootstrap/linker64 /data/local/tmp/ut-hwc-probe > "$res_file" 2>&1 &
+        hp=$!
+        hn=0
+        while "$B" kill -0 "$hp" 2>/dev/null && [ "$hn" -lt 25 ]; do
+            "$B" sleep 1
+            hn=$((hn + 1))
+        done
+        if "$B" kill -0 "$hp" 2>/dev/null; then
+            "$B" kill -9 "$hp" 2>/dev/null
+            hrc=124
+        else
+            wait "$hp"
+            hrc=$?
+        fi
+        res=$("$B" cat "$res_file" 2>/dev/null)
+        if [ "$hrc" -eq 0 ]; then
             settag PREP-OK-HWC-OK
         else
-            r=$(printf '%s' "$res" | "$B" tr -cd 'A-Za-z0-9' | "$B" cut -c1-20)
+            r=$(printf '%s' "$res" | "$B" head -1 | "$B" tr -cd 'A-Za-z0-9' | "$B" cut -c1-20)
             [ -z "$r" ] && r=noout
             settag "PREP-OK-HWC-ERR-$r"
         fi
