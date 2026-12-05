@@ -33,14 +33,25 @@ if is_mountpoint "$vendor" && [ "$(ls -A "$vendor" 2>/dev/null | wc -l)" -gt 0 ]
 else
     src=${UT_VENDOR_SRC:-}
     if [ -z "$src" ]; then
-        for c in /dev/block/platform/*/by-name/vendor \
-                 /dev/block/by-name/vendor \
-                 /dev/block/bootdevice/by-name/vendor \
-                 /dev/disk/by-partlabel/vendor \
-                 "$root/var/lib/lxc/android/vendor.img" \
-                 "$root/userdata/vendor.img"; do
-            if [ -e "$c" ]; then src=$c; break; fi
+        # /dev/block/*/by-name links are created by Android ueventd, so they do
+        # not exist when the Linux side boots alone. The kernel does publish the
+        # partition name in sysfs, which is what actually identifies vendor here.
+        for u in /sys/class/block/*/uevent; do
+            [ -f "$u" ] || continue
+            awk -F= '$1 == "PARTNAME" && $2 == "vendor" { found = 1 } END { exit !found }' "$u" || continue
+            cand=/dev/$(basename "$(dirname "$u")")
+            if [ -e "$cand" ]; then src=$cand; break; fi
         done
+        if [ -z "$src" ]; then
+            for c in /dev/block/platform/*/by-name/vendor \
+                     /dev/block/by-name/vendor \
+                     /dev/block/bootdevice/by-name/vendor \
+                     /dev/disk/by-partlabel/vendor \
+                     "$root/var/lib/lxc/android/vendor.img" \
+                     "$root/userdata/vendor.img"; do
+                if [ -e "$c" ]; then src=$c; break; fi
+            done
+        fi
     fi
     [ -n "$src" ] || fail "UT-PREP-VENDOR-FAIL reason=no-source"
     say "UT-PREP-VENDOR-SRC=$src"
