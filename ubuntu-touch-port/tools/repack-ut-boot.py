@@ -83,6 +83,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('base', help='known-good boot image to imitate')
     ap.add_argument('--kernel', help='replacement Image (raw arm64 Image)')
+    ap.add_argument('--ramdisk', help='replacement ramdisk (gzip cpio)')
     ap.add_argument('-o', '--output', help='output image (required with --kernel)')
     a = ap.parse_args()
 
@@ -108,10 +109,17 @@ def main():
     new_kernel = open(a.kernel, 'rb').read()
     if new_kernel[:4] != b'\x00\x00\xa0\xe1' and len(new_kernel) < 1 << 20:
         raise SystemExit('replacement does not look like an arm64 Image')
+    old_kernel = len(parts['kernel'])
     parts['kernel'] = new_kernel
+    if a.ramdisk:
+        new_ram = open(a.ramdisk, 'rb').read()
+        if new_ram[:2] != b'\x1f\x8b':
+            raise SystemExit('replacement ramdisk does not look like gzip')
+        print('ramdisk   %d bytes (was %d)' % (len(new_ram), len(parts['ramdisk'])))
+        parts['ramdisk'] = new_ram
     out = build(fields, parts)
     open(a.output, 'wb').write(out)
-    print('kernel    %d bytes (was %d)' % (len(new_kernel), len(parts['kernel'])))
+    print('kernel    %d bytes (was %d)' % (len(new_kernel), old_kernel))
     print('output    %s sha256=%s bytes=%d' %
           (a.output, hashlib.sha256(out).hexdigest()[:16], len(out)))
     return 0
