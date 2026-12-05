@@ -14,7 +14,7 @@ out=$(realpath -m "$3")
 [[ $(sha256sum "$image" | cut -d ' ' -f1) == eda62a07776bce59e05e2e77294a852b0054b46050e11c706d2a8d481c4654a6 ]]
 [[ $(sha256sum "$halium" | cut -d ' ' -f1) == da1073d025e3ffca88b70463841509260e364771ce0733ed76a0b6eaf7eedc8e ]]
 tools=$(dirname "$(realpath "$0")")
-unshare --mount --propagation private --net bash -s -- "$image" "$halium" "$out" "$tools" "${USB_LINK_PROBE:-0}" <<'BUILD'
+unshare --mount --propagation private --net bash -s -- "$image" "$halium" "$out" "$tools" "${USB_LINK_PROBE:-0}" "${UT_PREP_PROBE:-0}" <<'BUILD'
 set -euo pipefail
 umask 022
 work=$(mktemp -d)
@@ -44,6 +44,29 @@ from pathlib import Path
 extract = runpy.run_path(sys.argv[3])['busybox_from']
 p = Path(sys.argv[2]); p.write_bytes(extract(gzip.decompress(Path(sys.argv[1]).read_bytes()))); p.chmod(0o755)
 PY
+if [[ ${6:-0} == 1 ]]; then
+    # Opt-in only: default archives stay byte-identical.
+    install -d "$root/android" "$root/var/lib/lxc/android" "$root/usr/bin"
+    install -m 0644 "$4/ut-lxc-config.sample" "$root/var/lib/lxc/android/config"
+    install -m 0755 "$4/ut-prepare-android-namespace.sh" "$root/usr/bin/ut-prepare-android-namespace.sh"
+    install -m 0755 "$4/patch-ut-lxc-config.sh" "$root/usr/bin/patch-ut-lxc-config.sh"
+    install -m 0755 /dev/stdin "$root/bin/ut-prep-run" <<'PREPRUN'
+#!/bin/busybox sh
+B=/bin/busybox
+"$B" mkdir -p /run
+tag=/run/ut-prep-tag
+"$B" rm -f "$tag"
+if /usr/bin/ut-prepare-android-namespace.sh / > /run/prep.out 2>&1; then
+    printf 'PREP-OK\n' > "$tag"
+else
+    printf 'PREP-FAIL\n' > "$tag"
+    r=$("$B" sed -n 's/.*reason=\([a-z0-9-]*\).*/\1/p' /run/prep.out | "$B" tail -1)
+    [ -z "$r" ] || printf 'PREP-FAIL-%s\n' "$r" > "$tag"
+fi
+"$B" cat /run/prep.out > /dev/console
+"$B" cat "$tag"
+PREPRUN
+fi
 mknod -m 600 "$root/dev/console" c 5 1
 mknod -m 666 "$root/dev/null" c 1 3
 install -m 0755 /dev/stdin "$root/init" <<'INIT'
@@ -58,6 +81,11 @@ fail() {
 "$B" mount -t devtmpfs devtmpfs /dev || fail devtmpfs
 exec /lib/systemd/systemd --unit=ut-ram.target --log-target=console
 INIT
+if [[ ${6:-0} == 1 ]]; then
+    # Hook runs before systemd; the default /init stays byte-identical.
+    sed -i '/^exec \/lib\/systemd\/systemd/i [ -x \/bin\/ut-prep-run ] && \/bin\/ut-prep-run' "$root/init"
+    grep -q 'ut-prep-run' "$root/init"
+fi
 install -m 0755 /dev/stdin "$root/bin/ut-ram-check" <<'CHECK'
 #!/bin/busybox sh
 B=/bin/busybox
@@ -453,6 +481,7 @@ restore() {
         printf '\n' > "$base/UDC" || return 1
     fi
     tag=NX627J-UT-PID1-NCM-${stage}-${rc}
+    [ -f /run/ut-prep-tag ] && tag="$tag-$(cat /run/ut-prep-tag)"
     printf '%s' "$tag" > "$base/strings/0x409/product" &&
     printf '%s' "$tag" > "$base/strings/0x409/serialnumber" &&
     printf '%s\n' "$udc" > "$base/UDC"

@@ -33,7 +33,8 @@ if is_mountpoint "$vendor" && [ "$(ls -A "$vendor" 2>/dev/null | wc -l)" -gt 0 ]
 else
     src=${UT_VENDOR_SRC:-}
     if [ -z "$src" ]; then
-        for c in /dev/block/by-name/vendor \
+        for c in /dev/block/platform/*/by-name/vendor \
+                 /dev/block/by-name/vendor \
                  /dev/block/bootdevice/by-name/vendor \
                  /dev/disk/by-partlabel/vendor \
                  "$root/var/lib/lxc/android/vendor.img" \
