@@ -75,7 +75,58 @@ awk -v v="$vendor" '$2 == v { found = 1; if ($4 ~ /(^|,)ro(,|$)/) ro = 1 } END {
     fail "UT-PREP-VENDOR-FAIL reason=not-read-only"
 say "UT-PREP-VENDOR-OK entries=$entries ro=yes"
 
-# --- 2. GPU firmware path -------------------------------------------------
+# --- 2. system ------------------------------------------------------------
+# The Linux side needs /android/system for libhwc2/libhardware/bionic, otherwise
+# chroot + linker64 and the whole Mir/hybris path cannot resolve anything.
+if [ -f "$android/system/build.prop" ]; then
+    say "UT-PREP-SYSTEM-SKIP reason=already-present"
+else
+    ssrc=${UT_SYSTEM_SRC:-}
+    if [ -z "$ssrc" ]; then
+        for u in /sys/class/block/*/uevent; do
+            [ -f "$u" ] || continue
+            awk -F= '$1 == "PARTNAME" && $2 == "system" { found = 1 } END { exit !found }' "$u" || continue
+            cand=/dev/$(basename "$(dirname "$u")")
+            if [ -e "$cand" ]; then ssrc=$cand; break; fi
+        done
+    fi
+    if [ -z "$ssrc" ]; then
+        for c in "$root/var/lib/lxc/android/system.img" \
+                 /dev/block/by-name/system \
+                 /dev/block/bootdevice/by-name/system; do
+            if [ -e "$c" ]; then ssrc=$c; break; fi
+        done
+    fi
+    [ -n "$ssrc" ] || fail "UT-PREP-SYSTEM-FAIL reason=no-source"
+    say "UT-PREP-SYSTEM-SRC=$ssrc"
+
+    # system.img is system-as-root: the partition holds /system as a subdir.
+    mkdir -p "$android/.sys"
+    if is_mountpoint "$android/.sys"; then
+        say "UT-PREP-SYSTEM-SKIP reason=staging-already-mounted"
+    elif ! mount -o ro "$ssrc" "$android/.sys" 2>/dev/null; then
+        mount -t ext4 -o ro,noload "$ssrc" "$android/.sys" 2>/dev/null ||
+            fail "UT-PREP-SYSTEM-FAIL reason=mount-error src=$ssrc"
+    fi
+
+    mkdir -p "$android/system"
+    inner=$android/.sys/system
+    if [ -d "$inner" ]; then
+        mount --bind "$inner" "$android/system" || fail "UT-PREP-SYSTEM-FAIL reason=bind-error"
+        if [ -d "$android/.sys/apex" ] && ! is_mountpoint "$android/apex"; then
+            mkdir -p "$android/apex"
+            mount --bind "$android/.sys/apex" "$android/apex" 2>/dev/null || :
+        fi
+    else
+        mount --bind "$android/.sys" "$android/system" || fail "UT-PREP-SYSTEM-FAIL reason=bind-error"
+    fi
+    [ -f "$android/system/build.prop" ] || fail "UT-PREP-SYSTEM-FAIL reason=missing-build-prop"
+    [ -x "$android/system/bin/bootstrap/linker64" ] ||
+        fail "UT-PREP-SYSTEM-FAIL reason=missing-linker64"
+    say "UT-PREP-SYSTEM-OK src=$ssrc"
+fi
+
+# --- 3. GPU firmware path -------------------------------------------------
 # Stock init links /vendor/firmware_mnt to /firmware; the kernel only looks in
 # /lib/firmware here, so publish the vendor firmware blobs instead.
 fw_src=$vendor/firmware
@@ -94,7 +145,7 @@ else
     say "UT-PREP-FW-OK source=$fw_src target=$fw_dst"
 fi
 
-# --- 3. container binder entry --------------------------------------------
+# --- 4. container binder entry --------------------------------------------
 cfg=$root/var/lib/lxc/android/config
 if [ -f "$cfg" ]; then
     here=$(dirname "$0")
