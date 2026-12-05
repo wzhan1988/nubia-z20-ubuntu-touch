@@ -1,0 +1,22 @@
+[Unit]
+Description=Prepare Android namespace for Ubuntu Touch (NX627J)
+Documentation=file:///usr/share/doc/ut-prepare-android-namespace.md
+# Runs before anything that touches /android, and before the container config
+# is used. Ordered after the Android root image is mounted in place.
+DefaultDependencies=no
+After=mount-android-system.service mount-android-partitions.service
+Before=lxc-android-config.service sysinit.target
+ConditionPathExists=/android
+ConditionPathExists=/var/lib/lxc/android/config
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Read-only vendor mount, firmware bind and the container binder entry. Every
+# step prints UT-PREP-* markers so a device test has an unambiguous verdict.
+ExecStart=/usr/bin/ut-prepare-android-namespace.sh /
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=sysinit.target
