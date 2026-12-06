@@ -280,7 +280,7 @@ if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
         n=0
         while [ "$n" -le 9 ]; do
             m=$("$B" dd if="$cachedev" bs=256 skip="$n" count=1 2>/dev/null |
-                "$B" tr -d '\000' | "$B" head -c 200)
+                "$B" head -c 200)
             [ -n "$m" ] && echo "MARK $m" > "$out" 2>/dev/null || :
             n=$((n + 1))
         done
@@ -293,11 +293,11 @@ if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
     done
     echo "=== pstore dump complete ===" > "$out" 2>/dev/null || :
     # A tty nobody reads only ever holds one screen of output. Give the line a
-    # shell instead: this is the only way to look inside the initramfs after a
-    # boot whose userspace dies the instant it starts.
+    # shell instead. PID 1 becomes that shell: the simplest form, using only
+    # redirects this script already relies on elsewhere.
     if [ -c /dev/ttyGS0 ]; then
-        echo "=== shell on /dev/ttyGS0, PID1 stays here ===" > "$out" 2>/dev/null || :
-        ( exec "$B" sh -i <>/dev/ttyGS0 2>&1 ) &
+        echo "=== shell on ttyGS0 ===" > "$out" 2>/dev/null || :
+        exec "$B" sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1
     fi
     while :; do "$B" sleep 60; done
 fi
