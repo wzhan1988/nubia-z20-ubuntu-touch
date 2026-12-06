@@ -16,6 +16,7 @@ g=/sys/kernel/config/usb_gadget/ut_mainline
 cfg=0
 acm=0
 udc=
+cachedev=
 
 # Mirror every step to the console, but only when the kernel command line asks for
 # it (ut_console=1). On this device there is no usable console, and writing to a
@@ -25,6 +26,17 @@ want_console=0
 say() {
     [ "$want_console" = 1 ] || return 0
     echo "UT-MAIN: $*" >/dev/console 2>/dev/null || :
+}
+
+# Dead-man trace. USB is the only self-reporting channel, and on this board the
+# controller comes up intermittently, so "no device on the bus" has so far been
+# indistinguishable from "kernel died before init". Each stage is therefore also
+# stamped into the cache partition, which EDL can read with no USB at all.
+# Slot N lives at byte offset N*256; EDL reads the first 8 KiB plus the pstore copy.
+# cache holds expendable OTA state and this device no longer boots Android.
+mark() {
+    [ -n "$cachedev" ] || return 0
+    printf 'S%s %s\n' "$1" "$2" | "$B" dd of="$cachedev" bs=256 seek="$1" count=1 2>/dev/null || :
 }
 
 # Put one tag on the bus and keep the gadget idle for a while afterwards.
@@ -55,16 +67,25 @@ bbver=$("$B" 2>&1 | head -1)
 say "init reached, $bbver"
 "$B" mount -t sysfs sysfs /sys 2>/dev/null || :
 "$B" mount -t devtmpfs devtmpfs /dev 2>/dev/null || :
+# Find the trace slot by partition name, same rule as the rootfs probe.
+for u in /sys/class/block/*/uevent; do
+    "$B" grep -q 'PARTNAME=cache$' "$u" 2>/dev/null || continue
+    d=/dev/$("$B" basename "$("$B" dirname "$u")")
+    [ -b "$d" ] && { cachedev=$d; break; }
+done
+mark 0 "init-reached bb=$("$B" 2>&1 | head -1) cache=$cachedev"
 "$B" mkdir -p /sys/kernel/config
 "$B" mount -t configfs configfs /sys/kernel/config 2>/dev/null || :
 # A plain directory also accepts writes to idVendor, so confirm the filesystem
 # type before trusting the gadget to be real.
 say "proc/sys/dev mounted"
+mark 1 "mounts ok configfs=$([ -d /sys/kernel/config ] && echo dir)"
 # The UDC shows up only when the DWC3 controller probed. On this board it sometimes
 # never appears, and then no gadget can be bound at all: the boot goes silent with
 # no way to tell why. Force the platform driver to release and probe again.
 if [ -z "$("$B" ls /sys/class/udc 2>/dev/null)" ]; then
     say "no udc yet, forcing controller reprobe"
+    mark 2 "no-udc-before-reprobe"
     for drv in dwc3-msm dwc3; do
         for dev in a600000.dwc3; do
             d=/sys/bus/platform/drivers/$drv
@@ -76,6 +97,7 @@ if [ -z "$("$B" ls /sys/class/udc 2>/dev/null)" ]; then
         done
     done
     say "udc after reprobe: $("$B" ls /sys/class/udc 2>/dev/null)"
+    mark 3 "udc-after-reprobe=[$("$B" ls /sys/class/udc 2>/dev/null | "$B" tr '\n' ' ')]"
 fi
 # Two reporting channels exist and only one is used per boot.
 #   serial: a single CDC-ACM function. Bound once and never rebound, because a real
@@ -129,6 +151,34 @@ while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
     "$B" sleep 1
     i=$((i + 1))
 done
+# The controller sometimes appears only on a second probe, minutes late. Giving up
+# after one wait costs the boot its only channel, so retry once and record it.
+if [ "$cfg" = 1 ] && [ -z "$udc" ]; then
+    mark 4 "no-udc-after-30s-retrying"
+    for drv in dwc3-msm dwc3; do
+        d=/sys/bus/platform/drivers/$drv
+        [ -d "$d" ] || continue
+        printf '%s' a600000.dwc3 > "$d/unbind" 2>/dev/null || :
+        "$B" sleep 2
+        printf '%s' a600000.dwc3 > "$d/bind" 2>/dev/null || :
+    done
+    "$B" sleep 3
+    i=0
+    while [ "$i" -lt 30 ]; do
+        for u in /sys/class/udc/*; do
+            if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null &&
+               [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ]; then
+                udc=${u##*/}
+                i=99
+                break
+            fi
+        done
+        [ "$i" = 99 ] && break
+        "$B" sleep 1
+        i=$((i + 1))
+    done
+    mark 5 "retry-udc=[$udc]"
+fi
 # A composite the controller rejects leaves UDC empty, and an empty UDC means the
 # serial channel is dead. Before giving up all reporting, try RNDIS alone, which is
 # the combination this device is known to accept.
@@ -159,6 +209,7 @@ if [ "$cfg" = 1 ] && [ -z "$udc" ] && [ "$acm" = 1 ]; then
     fi
 fi
 say "udc=$udc acm=$acm mode=$mode"
+mark 6 "bound udc=[$udc] acm=$acm mode=$mode"
 # Hold the first enumeration as well, so a slow host still sees it.
 [ "$cfg" = 1 ] && [ -n "$udc" ] && "$B" sleep 10
 
@@ -178,6 +229,7 @@ done
 p=0
 [ -n "$root" ] && p=1
 say "probe partition p=$p root=$root"
+mark 7 "part p=$p root=$root"
 
 # The archive has no /mnt, so mount onto a directory this script creates.
 m=0
@@ -199,6 +251,21 @@ fi
 s=0
 [ "$m" = 1 ] && [ -x /newroot/lib/systemd/systemd ] && s=1
 say "probe mount m=$m err=$e systemd s=$s"
+mark 8 "mount m=$m err=$e systemd s=$s"
+
+# If the previous boot panicked, its console log is still in ramoops. Copy it into
+# the trace area so a single EDL read returns both the stage list and the death
+# reason, without ever needing a working USB port or a second boot.
+if [ -n "$cachedev" ] && "$B" mount -t pstore pstore /sys/fs/pstore 2>/dev/null; then
+    for f in /sys/fs/pstore/console-ramoops-0 /sys/fs/pstore/console-ramoops \
+             /sys/fs/pstore/dmesg-ramoops-0; do
+        [ -f "$f" ] || continue
+        "$B" tail -c 32768 "$f" 2>/dev/null |
+            "$B" dd of="$cachedev" bs=256 seek=32 count=128 2>/dev/null || :
+        break
+    done
+    say "pstore copied to cache"
+fi
 
 # Diagnostic mode: never touch the root filesystem. Keep the serial console alive,
 # dump the previous boot's kernel log from pstore to it, then stay put. This is how
@@ -225,7 +292,7 @@ else
     tag "R$p$m$s-$e"
 fi
 
-[ "$p" = 1 ] || { while :; do "$B" sleep 60; done; }
+[ "$p" = 1 ] || { mark 9 "park-partition-missing"; while :; do "$B" sleep 60; done; }
 if [ "$m" = 1 ]; then
     # The mount points must exist inside the new root before the moves, otherwise
     # move fails silently and the new PID 1 has no /dev/console, which the kernel
@@ -277,6 +344,7 @@ for d in dev proc sys; do
     done
     # switch_root replaces this shell; if it ever returns, systemd did not start.
     say "switching, pid=$$"
+    mark 9 "switching pid=$$"
     # exec is required: switch_root must run in PID 1 itself. Spawned as a child it
     # refuses and prints usage, which on the device looks exactly like a hang.
     # No extra argv either: busybox 1.22 parses options and rejects anything extra.
