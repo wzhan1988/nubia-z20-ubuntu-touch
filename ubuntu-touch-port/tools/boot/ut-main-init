@@ -359,6 +359,14 @@ if [ "$s" = 1 ]; then
     # ut.nocontainer=1 boots the same image without starting the Android container,
     # which is how the previous boot's kernel log can be read from pstore after a
     # crash that only happens once the container is up.
+    # ut.keepserial=1 keeps the Android container enabled (the graphics stack needs
+    # its bionic libc and gralloc for EGL) while stopping usb-moded from taking the
+    # gadget over: on this board usb-moded is the "USB gadget controller" and it
+    # tears down the CDC-ACM console the moment the container comes up.
+    if "$B" grep -q 'ut.keepserial=1' /proc/cmdline 2>/dev/null; then
+        "$B" ln -sf /dev/null /newroot/etc/systemd/system/usb-moded.service 2>/dev/null || :
+        say "usb-moded masked by cmdline"
+    fi
     if "$B" grep -q 'ut.nocontainer=1' /proc/cmdline 2>/dev/null; then
         "$B" ln -sf /dev/null /newroot/etc/systemd/system/lxc-android-config.service 2>/dev/null || :
         say "container disabled by cmdline"
