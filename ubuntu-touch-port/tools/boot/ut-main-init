@@ -237,6 +237,13 @@ if [ "$s" = 1 ]; then
     # The earlier rootfs injection left a reporter that rebinds the gadget to write
     # a tag. On the serial channel that tears the console down, so mask it.
     "$B" ln -sf /dev/null /newroot/etc/systemd/system/ut-main-report.service 2>/dev/null || :
+    # ut.nocontainer=1 boots the same image without starting the Android container,
+    # which is how the previous boot's kernel log can be read from pstore after a
+    # crash that only happens once the container is up.
+    if "$B" grep -q 'ut.nocontainer=1' /proc/cmdline 2>/dev/null; then
+        "$B" ln -sf /dev/null /newroot/etc/systemd/system/lxc-android-config.service 2>/dev/null || :
+        say "container disabled by cmdline"
+    fi
     for u in ut-status.service ut-shell.service; do
         [ -f "/lib/$u" ] || continue
         "$B" cp "/lib/$u" "/newroot/etc/systemd/system/$u" 2>/dev/null || :
