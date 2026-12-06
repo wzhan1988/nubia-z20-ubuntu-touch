@@ -60,11 +60,12 @@ class Cpio:
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         raise SystemExit(__doc__)
     busybox = Path(sys.argv[1]).read_bytes()
     ut_init = Path(sys.argv[2]).read_bytes()
     out = Path(sys.argv[3])
+    extra = Path(sys.argv[4]) if len(sys.argv) == 5 else None
 
     for name, blob in (("busybox", busybox), ("ut-main-init", ut_init)):
         if blob[:4] != b"\x7fELF" and name == "busybox":
@@ -83,6 +84,17 @@ def main():
     c.symlink("bin/sh", "busybox")
     c.file("bin/ut-main-init", ut_init)
     c.file("init", INIT)
+
+    # Extra files land in /lib, which is where ut-main-init looks for the reporter
+    # script, the shell unit and the APEX helper it injects into the new root.
+    if extra is not None:
+        c.dir("lib")
+        for f in sorted(extra.iterdir()):
+            if not f.is_file():
+                continue
+            mode = 0o100755 if f.stat().st_mode & 0o111 else 0o100644
+            c.file(f"lib/{f.name}", f.read_bytes(), mode=mode)
+            print(f"  + lib/{f.name} {mode:o}")
 
     raw = c.finish()
     out.write_bytes(gzip.compress(raw, 9, mtime=0))
