@@ -51,6 +51,9 @@ def main():
             seen = port
             emit("attached", f"=== attached {port} ===".encode())
             last_rx = time.time()
+            # Commands are timed from attach, not from launch: the port only exists
+            # ~20 s after power-on and nothing would hear an earlier write.
+            next_send = time.time() + 8.0
 
         try:
             r, _, _ = select.select([ser.fileno()], [], [], 0.3)

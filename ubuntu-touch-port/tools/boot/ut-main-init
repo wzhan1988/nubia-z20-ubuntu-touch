@@ -273,32 +273,49 @@ fi
 if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
     out=/dev/ttyGS0
     [ -e "$out" ] || out=/dev/console
-    echo "=== nomount mode, staying in initramfs ===" > "$out" 2>/dev/null || :
-    # Echo the dead-man marks back over the same line, so the stage list can be
-    # read without an EDL round trip whenever the serial channel does come up.
-    if [ -n "$cachedev" ]; then
-        n=0
-        while [ "$n" -le 9 ]; do
-            m=$("$B" dd if="$cachedev" bs=256 skip="$n" count=1 2>/dev/null |
-                "$B" head -c 200)
-            [ -n "$m" ] && echo "MARK $m" > "$out" 2>/dev/null || :
-            n=$((n + 1))
+    # With ut_console=1 the screen is the log, but the cmdline uses a virtual
+    # framebuffer, so that only helps when a real panel driver is present.
+    [ "$want_console" = 1 ] && out=/dev/console
+
+    # Everything below is printed repeatedly: the host attaches ~20 s after
+    # power-on, and a single write before that is simply lost. Repetition is what
+    # makes this channel usable at all.
+    report() {
+        echo "===== REPORT t=$( "$B" cut -d' ' -f1 /proc/uptime 2>/dev/null ) =====" > "$out" 2>/dev/null || :
+        if [ -n "$cachedev" ]; then
+            n=0
+            while [ "$n" -le 9 ]; do
+                m=$("$B" dd if="$cachedev" bs=256 skip="$n" count=1 2>/dev/null | "$B" head -c 160)
+                [ -n "$m" ] && echo "MARK $m" > "$out" 2>/dev/null || :
+                n=$((n + 1))
+            done
+        fi
+        echo "-- mounts --" > "$out" 2>/dev/null || :
+        "$B" grep -E 'newroot|configfs' /proc/mounts > "$out" 2>/dev/null || :
+        echo "-- newroot --" > "$out" 2>/dev/null || :
+        "$B" ls -l /newroot > "$out" 2>/dev/null || :
+        echo "-- systemd --" > "$out" 2>/dev/null || :
+        "$B" ls -l /newroot/lib/systemd/systemd /newroot/usr/lib/systemd/systemd > "$out" 2>/dev/null || :
+        "$B" head -c 20 /newroot/lib/systemd/systemd 2>/dev/null | "$B" od -An -tx1 > "$out" 2>/dev/null || :
+        echo "-- os-release --" > "$out" 2>/dev/null || :
+        "$B" head -4 /newroot/etc/os-release > "$out" 2>/dev/null || :
+        echo "-- pstore --" > "$out" 2>/dev/null || :
+        for f in /sys/fs/pstore/console-ramoops-0 /sys/fs/pstore/console-ramoops; do
+            [ -f "$f" ] || continue
+            "$B" tail -c 6000 "$f" > "$out" 2>/dev/null || :
+            break
         done
-    fi
-    for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do
-        [ -f "$f" ] || continue
-        echo "=== pstore: $f ($( "$B" wc -c < "$f" 2>/dev/null ) bytes) ===" > "$out" 2>/dev/null || :
-        "$B" tail -c 12288 "$f" > "$out" 2>/dev/null || :
-        echo "=== end $f ===" > "$out" 2>/dev/null || :
+        echo "===== END REPORT =====" > "$out" 2>/dev/null || :
+    }
+    i=0
+    while [ "$i" -lt 9 ]; do
+        report
+        i=$((i + 1))
+        [ "$i" -lt 9 ] && "$B" sleep 5
     done
-    echo "=== pstore dump complete ===" > "$out" 2>/dev/null || :
-    # A tty nobody reads only ever holds one screen of output. Give the line a
-    # shell instead. PID 1 becomes that shell: the simplest form, using only
-    # redirects this script already relies on elsewhere.
-    if [ -c /dev/ttyGS0 ]; then
-        echo "=== shell on ttyGS0 ===" > "$out" 2>/dev/null || :
-        exec "$B" sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1
-    fi
+    # Deliberately no interactive shell here. Every build that handed PID 1 to
+    # `sh -i` before this loop came up produced no USB at all, so the shell is
+    # kept out until the read-only report is proven on the device.
     while :; do "$B" sleep 60; done
 fi
 
