@@ -60,6 +60,23 @@ say "init reached, $bbver"
 # A plain directory also accepts writes to idVendor, so confirm the filesystem
 # type before trusting the gadget to be real.
 say "proc/sys/dev mounted"
+# The UDC shows up only when the DWC3 controller probed. On this board it sometimes
+# never appears, and then no gadget can be bound at all: the boot goes silent with
+# no way to tell why. Force the platform driver to release and probe again.
+if [ -z "$("$B" ls /sys/class/udc 2>/dev/null)" ]; then
+    say "no udc yet, forcing controller reprobe"
+    for drv in dwc3-msm dwc3; do
+        for dev in a600000.dwc3; do
+            d=/sys/bus/platform/drivers/$drv
+            [ -d "$d" ] || continue
+            printf '%s' "$dev" > "$d/unbind" 2>/dev/null || :
+            "$B" sleep 2
+            printf '%s' "$dev" > "$d/bind" 2>/dev/null || :
+            "$B" sleep 3
+        done
+    done
+    say "udc after reprobe: $("$B" ls /sys/class/udc 2>/dev/null)"
+fi
 # Two reporting channels exist and only one is used per boot.
 #   serial: a single CDC-ACM function. Bound once and never rebound, because a real
 #           console is worth more than any number of tags, and every rebind risks
