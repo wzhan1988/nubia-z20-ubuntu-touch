@@ -274,6 +274,17 @@ if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
     out=/dev/ttyGS0
     [ -e "$out" ] || out=/dev/console
     echo "=== nomount mode, staying in initramfs ===" > "$out" 2>/dev/null || :
+    # Echo the dead-man marks back over the same line, so the stage list can be
+    # read without an EDL round trip whenever the serial channel does come up.
+    if [ -n "$cachedev" ]; then
+        n=0
+        while [ "$n" -le 9 ]; do
+            m=$("$B" dd if="$cachedev" bs=256 skip="$n" count=1 2>/dev/null |
+                "$B" tr -d '\000' | "$B" head -c 200)
+            [ -n "$m" ] && echo "MARK $m" > "$out" 2>/dev/null || :
+            n=$((n + 1))
+        done
+    fi
     for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do
         [ -f "$f" ] || continue
         echo "=== pstore: $f ($( "$B" wc -c < "$f" 2>/dev/null ) bytes) ===" > "$out" 2>/dev/null || :
@@ -281,6 +292,13 @@ if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
         echo "=== end $f ===" > "$out" 2>/dev/null || :
     done
     echo "=== pstore dump complete ===" > "$out" 2>/dev/null || :
+    # A tty nobody reads only ever holds one screen of output. Give the line a
+    # shell instead: this is the only way to look inside the initramfs after a
+    # boot whose userspace dies the instant it starts.
+    if [ -c /dev/ttyGS0 ]; then
+        echo "=== shell on /dev/ttyGS0, PID1 stays here ===" > "$out" 2>/dev/null || :
+        ( exec "$B" sh -i <>/dev/ttyGS0 2>&1 ) &
+    fi
     while :; do "$B" sleep 60; done
 fi
 
