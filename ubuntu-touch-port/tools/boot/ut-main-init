@@ -200,6 +200,23 @@ s=0
 [ "$m" = 1 ] && [ -x /newroot/lib/systemd/systemd ] && s=1
 say "probe mount m=$m err=$e systemd s=$s"
 
+# Diagnostic mode: never touch the root filesystem. Keep the serial console alive,
+# dump the previous boot's kernel log from pstore to it, then stay put. This is how
+# a crash that only happens after switch_root can be read without another guess.
+if "$B" grep -q 'ut.nomount=1' /proc/cmdline 2>/dev/null; then
+    out=/dev/ttyGS0
+    [ -e "$out" ] || out=/dev/console
+    echo "=== nomount mode, staying in initramfs ===" > "$out" 2>/dev/null || :
+    for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do
+        [ -f "$f" ] || continue
+        echo "=== pstore: $f ($( "$B" wc -c < "$f" 2>/dev/null ) bytes) ===" > "$out" 2>/dev/null || :
+        "$B" tail -c 12288 "$f" > "$out" 2>/dev/null || :
+        echo "=== end $f ===" > "$out" 2>/dev/null || :
+    done
+    echo "=== pstore dump complete ===" > "$out" 2>/dev/null || :
+    while :; do "$B" sleep 60; done
+fi
+
 # One tag carries the full probe: partition / mount / systemd. A mount failure
 # also appends its errno class, so the next run does not need another flash.
 if [ "$e" = 0 ]; then
