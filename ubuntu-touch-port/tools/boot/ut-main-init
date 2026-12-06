@@ -217,6 +217,9 @@ if [ "$s" = 1 ]; then
         printf '%s\n' '[Service]' 'ExecStartPre=' \
             > /newroot/etc/systemd/system/apparmor.service.d/zz-no-python.conf 2>/dev/null || :
     fi
+    # The earlier rootfs injection left a reporter that rebinds the gadget to write
+    # a tag. On the serial channel that tears the console down, so mask it.
+    "$B" ln -sf /dev/null /newroot/etc/systemd/system/ut-main-report.service 2>/dev/null || :
     for u in ut-status.service ut-shell.service; do
         [ -f "/lib/$u" ] || continue
         "$B" cp "/lib/$u" "/newroot/etc/systemd/system/$u" 2>/dev/null || :
