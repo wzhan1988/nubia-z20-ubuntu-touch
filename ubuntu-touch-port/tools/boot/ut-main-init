@@ -29,6 +29,8 @@ say() {
 
 # Put one tag on the bus and keep the gadget idle for a while afterwards.
 tag() {
+    # Only meaningful on the RNDIS tag channel; the serial channel never rebinds.
+    [ "$mode" = tags ] || return 1
     [ "$cfg" = 1 ] || return 1
     [ -n "$udc" ] || return 1
     [ -d "$g" ] || return 1
@@ -58,28 +60,43 @@ say "init reached, $bbver"
 # A plain directory also accepts writes to idVendor, so confirm the filesystem
 # type before trusting the gadget to be real.
 say "proc/sys/dev mounted"
+# Two reporting channels exist and only one is used per boot.
+#   serial: a single CDC-ACM function. Bound once and never rebound, because a real
+#           console is worth more than any number of tags, and every rebind risks
+#           the host failing to enumerate the composite (seen on this Mac twice).
+#   tags:   RNDIS only, used when ACM cannot be created: status travels in the USB
+#           product string, which costs one unbind/rebind per tag.
+mode=none
 if "$B" grep -q ' /sys/kernel/config configfs ' /proc/mounts 2>/dev/null; then
     "$B" mkdir -p "$g"/strings/0x409 "$g"/configs/c.1 2>/dev/null || :
-    if "$B" mkdir -p "$g"/functions/rndis.usb0 2>/dev/null && [ -d "$g/functions/rndis.usb0" ]; then
+    if "$B" mkdir -p "$g"/functions/acm.GS0 2>/dev/null && [ -d "$g/functions/acm.GS0" ]; then
+        "$B" ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || :
+        acm=1
+        mode=serial
+    elif "$B" mkdir -p "$g"/functions/rndis.usb0 2>/dev/null && [ -d "$g/functions/rndis.usb0" ]; then
+        "$B" ln -s "$g/functions/rndis.usb0" "$g/configs/c.1/" 2>/dev/null || :
+        mode=tags
+    fi
+    if [ "$mode" != none ]; then
         cfg=1
         printf 0x0525 > "$g/idVendor" 2>/dev/null || :
         printf 0xa4a2 > "$g/idProduct" 2>/dev/null || :
-        "$B" ln -s "$g/functions/rndis.usb0" "$g/configs/c.1/" 2>/dev/null || :
-        # CDC-ACM is additive: it gives the host a real serial console, and a kernel
-        # without USB_CONFIGFS_ACM costs only that console, never the reporting.
-        if "$B" mkdir -p "$g/functions/acm.GS0" 2>/dev/null && [ -d "$g/functions/acm.GS0" ]; then
-            "$B" ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || :
-            acm=1
-        fi
     fi
 fi
-say "configfs=$cfg gadget-dir=$([ -d "$g" ] && echo yes || echo no) acm=$acm"
+say "configfs=$cfg mode=$mode"
+
+
 # First enumeration only proves that /init ran on this kernel. It is emitted before
 # any probing so that "no tag at all" stays a distinct, meaningful outcome. The
 # string is written before the first bind, so this step needs no unbind/rebind.
 if [ "$cfg" = 1 ]; then
-    printf '%s' "NX627J-UT-P0-a$acm" > "$g/strings/0x409/product" 2>/dev/null || :
-    printf '%s' "NX627J-UT-P0-a$acm" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    if [ "$mode" = serial ]; then
+        first="NX627J-UT-SHELL"
+    else
+        first="NX627J-UT-P0"
+    fi
+    printf '%s' "$first" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "$first" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
 fi
 i=0
 while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
@@ -95,29 +112,36 @@ while [ "$cfg" = 1 ] && [ "$i" -lt 30 ]; do
     "$B" sleep 1
     i=$((i + 1))
 done
-# A composite that the controller rejects leaves UDC empty, and an empty UDC means
-# every tag below is silently dropped. ACM is the newest and least proven function
-# here, so give it up before giving up the reporting channel.
+# A composite the controller rejects leaves UDC empty, and an empty UDC means the
+# serial channel is dead. Before giving up all reporting, try RNDIS alone, which is
+# the combination this device is known to accept.
 if [ "$cfg" = 1 ] && [ -z "$udc" ] && [ "$acm" = 1 ]; then
-    say "bind with acm failed, retrying without it"
+    say "acm bind rejected, falling back to rndis tags"
     "$B" rm -f "$g/configs/c.1/acm.GS0" 2>/dev/null || :
     acm=0
-    i=0
-    while [ "$i" -lt 30 ]; do
-        for u in /sys/class/udc/*; do
-            if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null &&
-               [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ]; then
-                udc=${u##*/}
-                i=99
-                break
-            fi
+    mode=none
+    if "$B" mkdir -p "$g"/functions/rndis.usb0 2>/dev/null && [ -d "$g/functions/rndis.usb0" ]; then
+        "$B" ln -s "$g/functions/rndis.usb0" "$g/configs/c.1/" 2>/dev/null || :
+        mode=tags
+        printf '%s' "NX627J-UT-P0" > "$g/strings/0x409/product" 2>/dev/null || :
+        printf '%s' "NX627J-UT-P0" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+        i=0
+        while [ "$i" -lt 30 ]; do
+            for u in /sys/class/udc/*; do
+                if [ -e "$u" ] && printf '%s' "${u##*/}" > "$g/UDC" 2>/dev/null &&
+                   [ -n "$("$B" cat "$g/UDC" 2>/dev/null)" ]; then
+                    udc=${u##*/}
+                    i=99
+                    break
+                fi
+            done
+            [ "$i" = 99 ] && break
+            "$B" sleep 1
+            i=$((i + 1))
         done
-        [ "$i" = 99 ] && break
-        "$B" sleep 1
-        i=$((i + 1))
-    done
+    fi
 fi
-say "udc=$udc acm=$acm"
+say "udc=$udc acm=$acm mode=$mode"
 # Hold the first enumeration as well, so a slow host still sees it.
 [ "$cfg" = 1 ] && [ -n "$udc" ] && "$B" sleep 10
 

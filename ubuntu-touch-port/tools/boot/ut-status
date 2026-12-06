@@ -1,28 +1,19 @@
 #!/bin/sh
 # Status reporter injected into the Ubuntu Touch root by the initramfs.
 #
-# It encodes how far the real system got into the USB product string, because the
-# device has no usable display or network channel during bring-up. One tag carries
-# the whole picture, so a single delivered string is enough:
+# Two channels exist and only one is used, mirroring the initramfs:
+#   * a real CDC-ACM console (/dev/ttyGS0) when the gadget could provide one. This
+#     file then only writes a line to it, because rebinding the gadget to change the
+#     USB product string tears the console down, and the host has twice failed to
+#     re-enumerate the composite afterwards.
+#   * USB product-string tags otherwise, one tag per state change, each costing one
+#     unbind/rebind.
 #
+# The tag form is:
 #   NX627J-UTS-f<failed>-L<lxc>-P<partitions>-S<system>-H<halium>-U<usb0>
-#
 # where each digit means 1 = active, 0 = present but not active, 2 = unit missing.
-# A second tag names the first failed unit when there is one.
 g=/sys/kernel/config/usb_gadget/ut_mainline
 [ -d "$g" ] || exit 0
-udc=$(cat "$g/UDC" 2>/dev/null)
-
-tag() {
-    [ -n "$udc" ] || return 0
-    printf '\n' > "$g/UDC" 2>/dev/null || :
-    sleep 1
-    printf '%s' "NX627J-$1" > "$g/strings/0x409/product" 2>/dev/null || :
-    printf '%s' "NX627J-$1" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
-    sleep 2
-    printf '%s' "$udc" > "$g/UDC" 2>/dev/null || :
-    sleep 8
-}
 
 st() {
     if systemctl is-active --quiet "$1" 2>/dev/null; then
@@ -36,10 +27,35 @@ st() {
 
 failed=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | wc -l)
 usb0=$(ip -o -4 addr show usb0 2>/dev/null | wc -l)
-
-tag "UTS-f$failed-L$(st lxc-android-config.service)-P$(st mount-android-partitions.service)-S$(st mount-android-system.service)-H$(st mount-halium-overlay.service)-U$usb0"
-
+line="UTS-f$failed-L$(st lxc-android-config.service)-P$(st mount-android-partitions.service)-S$(st mount-android-system.service)-H$(st mount-halium-overlay.service)-U$usb0"
 first=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null \
     | head -1 | awk '{print $1}' | tr -cd 'A-Za-z0-9.@_-' | cut -c1-48)
+
+mkdir -p /var/log 2>/dev/null
+{
+    date
+    echo "$line"
+    [ -n "$first" ] && echo "first-failed: $first"
+    systemctl list-units --state=failed --no-legend --plain 2>/dev/null | head -10
+} >> /var/log/ut-status.txt 2>/dev/null
+
+if [ -e /dev/ttyGS0 ]; then
+    echo "UT-STATUS $line${first:+ first=$first}" > /dev/ttyGS0 2>/dev/null || :
+    exit 0
+fi
+
+udc=$(cat "$g/UDC" 2>/dev/null)
+tag() {
+    [ -n "$udc" ] || return 0
+    printf '\n' > "$g/UDC" 2>/dev/null || :
+    sleep 1
+    printf '%s' "NX627J-$1" > "$g/strings/0x409/product" 2>/dev/null || :
+    printf '%s' "NX627J-$1" > "$g/strings/0x409/serialnumber" 2>/dev/null || :
+    sleep 2
+    printf '%s' "$udc" > "$g/UDC" 2>/dev/null || :
+    sleep 8
+}
+
+tag "$line"
 [ -n "$first" ] && tag "UTS-FAIL1-$first"
 exit 0
