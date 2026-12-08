@@ -1,10 +1,10 @@
 [Unit]
-Description=Nubia Z20 inactive-panel touch grabber
+Description=Nubia Z20 inactive-panel touch grabber + backlight enforcer
 After=nubia-screen-sync.service lightdm.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/nubia-touch-grab
+ExecStart=/usr/local/sbin/nubia-panel-guard
 Restart=always
 RestartSec=2
 
