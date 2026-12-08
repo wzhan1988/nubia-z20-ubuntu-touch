@@ -10,10 +10,13 @@
 #       mode == 'back'  -> grab front_touch  (only second_touch drives UI)
 #       mode == 'front' -> grab second_touch (only front_touch  drives UI)
 #
-# 2. Backlight: force the INACTIVE panel's backlight to 0 every second.
-#    The panel driver resets brightness to its default (736) on power-on,
-#    and that reset can happen after nubia-screen-apply has finished, so a
-#    one-shot write loses the race. This persistent enforcement wins.
+# 2. Backlight: force the INACTIVE panel's backlight to 0 on a tight loop
+#    (~40 ms). The panel driver resets brightness to its default (736) on
+#    power-on, and those resets can arrive in bursts for ~10s *after*
+#    nubia-screen-apply has finished. A 1 s interval lets the dark panel
+#    glow for up to ~1 s per reset (visible flicker on the "off" screen);
+#    an ~40 ms interval catches the reset early in its brightness ramp and
+#    keeps any glow well below perception.
 #    The ACTIVE panel is left alone so any brightness control still works.
 
 import os
@@ -167,7 +170,9 @@ def main():
         # --- backlight enforcement ---
         enforce_backlight(mode)
 
-        time.sleep(1)
+        # Tight interval so late power-on resets of the inactive panel are
+        # clipped to ~40 ms instead of glowing for up to a full second.
+        time.sleep(0.04)
 
     release(g_fd)
 

@@ -42,21 +42,26 @@ MainView {
     }
 
     Page {
-        header: PageHeader {
-            title: "屏幕切换"
-        }
-
+        // Center the whole control block both horizontally and vertically so
+        // it looks centered regardless of which panel is active.
         Column {
-            id: buttons
-            anchors {
-                top: parent.top
-                topMargin: units.gu(4)
-                left: parent.left
-                right: parent.right
-                leftMargin: units.gu(3)
-                rightMargin: units.gu(3)
-            }
+            id: centerBlock
+            anchors.centerIn: parent
+            width: Math.min(parent.width - units.gu(6), units.gu(36))
             spacing: units.gu(2)
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "屏幕切换"
+                fontSize: "x-large"
+            }
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "当前：" + root.modeText(settings.mode)
+                fontSize: "small"
+                opacity: 0.7
+            }
 
             Button {
                 width: parent.width
@@ -71,31 +76,16 @@ MainView {
                 enabled: !root.switching
                 onClicked: root.switchTo("back")
             }
-        }
 
-        Label {
-            anchors {
-                top: buttons.bottom
-                topMargin: units.gu(3)
-                horizontalCenter: parent.horizontalCenter
+            Label {
+                width: parent.width
+                text: root.switching ? "正在切换，图形界面将重启…"
+                                     : "切换时图形界面会重启一次，未使用的屏幕将熄灭。"
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                fontSize: "small"
+                opacity: 0.7
             }
-            text: "当前：" + root.modeText(settings.mode)
-            fontSize: "large"
-        }
-
-        Label {
-            anchors {
-                top: buttons.bottom
-                topMargin: units.gu(7)
-                left: parent.left
-                right: parent.right
-                leftMargin: units.gu(3)
-                rightMargin: units.gu(3)
-            }
-            text: root.switching ? "正在切换，图形界面将重启…"
-                                 : "切换时图形界面会重启一次，未使用的屏幕将熄灭。"
-            wrapMode: Text.WordWrap
-            horizontalAlignment: Text.AlignHCenter
         }
     }
 }
