@@ -9,5 +9,7 @@ Terminal=false
 Type=Application
 StartupNotify=true
 X-Lomiri-Touch=true
+X-Lomiri-Single-Instance=true
+X-Lomiri-Splash-Color=#2c2c2c
 X-Ubuntu-Touch=true
 Categories=System;

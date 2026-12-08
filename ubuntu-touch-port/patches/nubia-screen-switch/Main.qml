@@ -1,12 +1,25 @@
 import QtQuick 2.15
+import QtQuick.Window 2.15
 import Lomiri.Components 1.3
 import GSettings 1.0
 
 MainView {
     id: root
     applicationName: "nubia-screen-switch"
-    width: units.gu(40)
-    height: units.gu(70)
+
+    // Lomiri's stage does not always maximize this legacy (unconfined) app,
+    // which leaves a small window parked in the top-left corner. Fill the
+    // screen explicitly and request fullscreen so the UI is always centered
+    // and covers the active panel (front 1080x2340 or back 720x1520).
+    width: Screen.width > 0 ? Screen.width : units.gu(40)
+    height: Screen.height > 0 ? Screen.height : units.gu(70)
+
+    Component.onCompleted: {
+        if (window) {
+            window.visibility = Window.FullScreen;
+            window.showFullScreen();
+        }
+    }
 
     property bool switching: false
 
