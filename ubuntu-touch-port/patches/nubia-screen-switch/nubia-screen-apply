@@ -1,0 +1,60 @@
+#!/bin/bash
+# Apply a Nubia Z20 screen mode: write the mode file, restart the graphical
+# session so qtmir configures the matching panel, then drive backlights.
+set -u
+
+LIGHTS_ONLY=0
+if [ "${1:-}" = "--lights-only" ]; then
+    LIGHTS_ONLY=1
+    shift
+fi
+
+MODE="${1:-}"
+case "$MODE" in
+    front|back) ;;
+    *) echo "usage: $0 [--lights-only] front|back" >&2; exit 2 ;;
+esac
+
+PUID=$(id -u phablet)
+MODE_FILE=/home/phablet/.config/nubia-screen-mode
+
+printf '%s\n' "$MODE" > "$MODE_FILE"
+chown phablet:phablet "$MODE_FILE"
+
+if [ "$LIGHTS_ONLY" -eq 0 ]; then
+    systemctl restart lightdm
+fi
+
+# Wait for the (new) session Mir socket.
+for _ in $(seq 1 120); do
+    [ -S "/run/user/$PUID/mir_socket" ] && break
+    sleep 0.5
+done
+
+# Let the shell finish startup: panel power-on resets the backlight.
+sleep 3
+
+# The inactive panel's driver can reset brightness to its default (736) a
+# few seconds after power-on, racing the first write. Retry until the
+# requested state sticks (cap ~8s) to survive late power-on resets.
+apply_lights() {
+    if [ "$MODE" = back ]; then
+        A_ON=panel1-backlight
+        A_OFF=panel0-backlight
+    else
+        A_ON=panel0-backlight
+        A_OFF=panel1-backlight
+    fi
+    for _ in $(seq 1 8); do
+        echo 736 > "/sys/class/backlight/$A_ON/brightness" 2>/dev/null || true
+        echo 0   > "/sys/class/backlight/$A_OFF/brightness" 2>/dev/null || true
+        sleep 1
+        on=$(cat "/sys/class/backlight/$A_ON/brightness" 2>/dev/null)
+        off=$(cat "/sys/class/backlight/$A_OFF/brightness" 2>/dev/null)
+        if [ "$on" = 736 ] && [ "$off" = 0 ]; then
+            break
+        fi
+    done
+}
+
+apply_lights

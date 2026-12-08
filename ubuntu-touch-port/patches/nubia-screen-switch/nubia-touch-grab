@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# nubia-touch-grab
+#
+# On the Nubia Z20 both touch panels (front_touch / second_touch) are now
+# recognized by libinput. In single-screen mode (only one output used by Mir)
+# every active touch device maps to the one used output, so touching the dark
+# panel would still drive the UI on the lit panel.
+#
+# This daemon runs as root and issues EVIOCGRAB on the touch device of the
+# INACTIVE panel, so libinput (lomiri) receives no events from it. It watches
+# the mode file and re-grabs the other device on every switch.
+#
+# mode == 'back'  -> silence front_touch  (only second_touch drives the UI)
+# mode == 'front' -> silence second_touch (only front_touch  drives the UI)
+
+import os
+import time
+import fcntl
+import signal
+import sys
+
+MODE_FILE = os.environ.get('NUBIA_MODE_FILE',
+                           '/home/phablet/.config/nubia-screen-mode')
+FRONT_NAME = 'front_touch'
+BACK_NAME = 'second_touch'
+
+# _IOW('E', 0x90, int)  -- sizeof(int)==4
+EVIOCGRAB = 0x40044590
+
+g_fd = None
+g_target = None
+g_stop = False
+
+
+def on_signal(signum, frame):
+    global g_stop
+    g_stop = True
+
+
+def find_event_by_name(name):
+    base = '/sys/class/input'
+    try:
+        entries = os.listdir(base)
+    except OSError:
+        return None
+    for ent in entries:
+        if not ent.startswith('event'):
+            continue
+        p = os.path.join(base, ent, 'device', 'name')
+        try:
+            with open(p) as f:
+                if f.read().strip() == name:
+                    return os.path.join('/dev/input', ent)
+        except OSError:
+            pass
+    return None
+
+
+def grab(node):
+    fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        fcntl.ioctl(fd, EVIOCGRAB, 1)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def release(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.ioctl(fd, EVIOCGRAB, 0)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def read_mode():
+    try:
+        with open(MODE_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def drain(fd):
+    # Drain the grabbed device so the kernel buffer never fills. Any error
+    # other than "would block" means the device is gone -> caller re-grabs.
+    try:
+        while True:
+            os.read(fd, 4096)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def target_for_mode(mode):
+    if mode == 'back':
+        return FRONT_NAME
+    if mode == 'front':
+        return BACK_NAME
+    return None
+
+
+def main():
+    global g_fd, g_target, g_stop
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    # Tolerate late creation of the mode file.
+    while not g_stop and not os.path.exists(MODE_FILE):
+        time.sleep(1)
+
+    last_mode = None
+    while not g_stop:
+        mode = read_mode()
+        target = target_for_mode(mode)
+
+        if target != g_target:
+            release(g_fd)
+            g_fd = None
+            g_target = None
+            if target:
+                node = find_event_by_name(target)
+                if node:
+                    try:
+                        g_fd = grab(node)
+                        g_target = target
+                    except OSError:
+                        g_fd = None
+                # if node not found, retry next iteration
+
+        if g_fd is not None:
+            if not drain(g_fd):
+                # device disappeared; re-resolve on next loop
+                release(g_fd)
+                g_fd = None
+                g_target = None
+
+        last_mode = mode
+        time.sleep(1)
+
+    release(g_fd)
+
+
+if __name__ == '__main__':
+    main()

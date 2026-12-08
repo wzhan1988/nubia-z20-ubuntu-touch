@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="com.nubia.screen" path="/com/nubia/screen/">
+    <key name="mode" type="s">
+      <default>'auto'</default>
+      <summary>Active Nubia screen</summary>
+      <description>auto, front, back, or both</description>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,15 @@
+# Nubia Z20 (NX627J): both front_touch (ew811) and second_touch (himax) are
+# capacitive touchscreens. The stock input_id builtin misclassifies the
+# second_touch panel as a tablet because it advertises BTN_STYLUS/BTN_STYLUS2
+# without pen resolution; libinput then drops the device with
+#   "missing tablet capabilities: pen resolution. Ignoring this device."
+# leaving the back screen with no touch input. Force both panels to the
+# touchscreen class and clear the bogus tablet/key tags. This must run after
+# 60-input-id.rules (which is why the number is 72), mirroring the existing
+# 71-ut-touchscreen.rules that only covered front_touch.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="front_touch", \
+  ENV{ID_INPUT_TABLET}="", ENV{ID_INPUT_KEY}="", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_TOUCHPAD}="", \
+  ENV{ID_INPUT_TOUCHSCREEN}="1"
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="second_touch", \
+  ENV{ID_INPUT_TABLET}="", ENV{ID_INPUT_KEY}="", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_TOUCHPAD}="", \
+  ENV{ID_INPUT_TOUCHSCREEN}="1"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Nubia Z20 inactive-panel touch grabber
+After=nubia-screen-sync.service lightdm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/nubia-touch-grab
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Nubia Screen Switch
+Name[zh_CN]=屏幕切换
+Comment=Switch between the front and back display
+Comment[zh_CN]=切换主屏与副屏
+Exec=qmlscene /opt/nubia-screen-switch/Main.qml
+Icon=nubia-screen-switch
+Terminal=false
+Type=Application
+StartupNotify=true
+X-Lomiri-Touch=true
+X-Ubuntu-Touch=true
+Categories=System;
