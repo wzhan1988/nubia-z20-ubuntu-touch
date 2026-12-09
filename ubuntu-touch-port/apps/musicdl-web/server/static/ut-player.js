@@ -124,9 +124,12 @@
       }
     } catch (e) { data = null; }
 
+    var cs = getComputedStyle(document.documentElement);
+    var c1 = (cs.getPropertyValue('--amber') || '').trim() || '#7c5cff';
+    var c2 = (cs.getPropertyValue('--coral') || '').trim() || '#22d3ee';
     var grad = ctx2d.createLinearGradient(0, h, 0, 0);
-    grad.addColorStop(0, '#e95420');
-    grad.addColorStop(1, '#f9a05c');
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
     ctx2d.fillStyle = grad;
 
     for (var i = 0; i < bars; i++) {

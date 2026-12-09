@@ -8,18 +8,19 @@
 [hidden] { display: none !important; }
 
 :root {
-  --ink: #1b1b1b;
-  --ink-2: #232323;
-  --ink-3: #2c2c2c;
-  --ink-4: #3a3a3a;
-  --line: rgba(255, 255, 255, .10);
-  --line-2: rgba(255, 255, 255, .18);
-  --text: #f7f7f7;
-  --muted: #a4a4a4;
-  --muted-2: #7a7a7a;
-  --amber: #e95420;
-  --coral: #f9a05c;
-  --mint: #3eb34f;
+  /* 配色取自参考稿 FLUX：近黑底 + 紫青强调 */
+  --ink: #06070b;
+  --ink-2: #0b0d13;
+  --ink-3: #12151d;
+  --ink-4: #1b1f2a;
+  --line: rgba(255, 255, 255, .09);
+  --line-2: rgba(255, 255, 255, .16);
+  --text: #eef1f7;
+  --muted: rgba(238, 241, 247, .46);
+  --muted-2: rgba(238, 241, 247, .28);
+  --amber: #7c5cff;
+  --coral: #22d3ee;
+  --mint: #34d399;
   --grad: linear-gradient(100deg, var(--amber), var(--coral));
 }
 
@@ -28,18 +29,25 @@ html, body {
   overscroll-behavior: none;
 }
 
-body { background-image: none; }
+/* FLUX 式背景光斑 */
+body {
+  background-color: var(--ink);
+  background-image:
+    radial-gradient(520px 420px at 6% -8%, rgba(124, 92, 255, .38), transparent 62%),
+    radial-gradient(560px 460px at 104% 108%, rgba(34, 211, 238, .24), transparent 62%);
+  background-attachment: fixed;
+}
 .grain { display: none; }
 
-/* 按钮上的文字在橙色渐变上应为白色 */
-.search button, .t-btn.play, .r-act .a-play:hover { color: #fff; }
+/* 渐变上的文字用深色，和参考稿一致 */
+.search button, .t-btn.play, .r-act .a-play:hover { color: #06070b; }
 
 ::-webkit-scrollbar { width: 0; height: 0; }
 
 /* ---------------- 手机竖屏 ---------------- */
 @media (max-width: 620px) {
   /* 播放条：封面 44 + 控制 44 + 进度 18 + 内边距，留够高度否则进度条被裁 */
-  :root { --player-h: 140px; }
+  :root { --player-h: 148px; }
 
   body {
     grid-template-rows: auto auto 1fr var(--player-h);
@@ -111,10 +119,19 @@ body { background-image: none; }
   .player {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 8px 14px 12px;
+    /* style.css 的 .player 是 grid + align-items:center，转成列方向后子项会被
+       收缩居中（表现为标题/控制按钮挤在中间），这里必须显式 stretch */
+    align-items: stretch;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 16px 14px;
     border-radius: 14px 14px 0 0;
   }
+  .player .np-meta,
+  .player .np-center { width: 100%; }
+  /* 让「词」按钮靠右，标题占满剩余宽度 */
+  .player .np-text { flex: 1 1 auto; min-width: 0; }
+  .player .np-lyric-btn { flex-shrink: 0; }
   .np-meta { order: 1; gap: 11px; }
   .np-cover { width: 44px; height: 44px; border-radius: 8px; }
   .np-title { font-size: 14.5px; }
@@ -133,4 +150,39 @@ body { background-image: none; }
 
   .lyrics-panel, .dl-drawer { width: 100%; }
   .toast { bottom: calc(var(--player-h) + 12px); }
+}
+
+/* ---------------- FLUX 质感：玻璃分层 ---------------- */
+.chip {
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--line);
+}
+.chip.on {
+  background: rgba(124, 92, 255, .16);
+  border-color: rgba(124, 92, 255, .45);
+  color: var(--text);
+}
+.chip.on .dot {
+  background: var(--coral);
+  box-shadow: 0 0 8px var(--coral);
+}
+
+.row:hover { background: rgba(255, 255, 255, .05); }
+.row.playing {
+  background: linear-gradient(90deg, rgba(124, 92, 255, .18), rgba(34, 211, 238, .06));
+}
+
+.player {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .03));
+  border-top: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+.search {
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--line);
+}
+.search:focus-within {
+  border-color: rgba(124, 92, 255, .55);
+  box-shadow: 0 0 0 4px rgba(124, 92, 255, .10);
 }
