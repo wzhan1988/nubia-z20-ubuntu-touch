@@ -410,12 +410,22 @@ function trackDownload(id, item, btn) {
       bar.style.width = '100%';
       prog.textContent = mb(d.total || done);
       s.textContent = '完成';
-      const a = document.createElement('a');
-      a.className = 'dl-save'; a.href = `/api/file/${id}`; a.textContent = '↓ 保存到本地';
-      a.setAttribute('download', '');
-      item.appendChild(a);
+      const where = shortPath(d.path || '');
+      // 文件已经落在本地目录，把位置明确写出来，点击可复制
+      if (where) {
+        const p = document.createElement('div');
+        p.className = 'dl-path';
+        p.textContent = where;
+        p.title = '点击复制路径';
+        p.onclick = () => {
+          if (copyText(d.path || where)) toast('路径已复制', where);
+          else toast('路径', where);
+        };
+        item.appendChild(p);
+      }
       es.close(); if (btn) btn.classList.remove('busy');
-      toast('下载完成：' + (d.name || ''));
+      const dir = (d.path || '').replace(/\/[^/]+$/, '');
+      toast('已保存 ' + (d.name || ''), dir ? shortPath(dir) : '已保存到本地');
     }
   });
   es.onerror = () => { es.close(); if (btn) btn.classList.remove('busy'); };
@@ -426,9 +436,39 @@ function mb(b) { return (b / 1048576).toFixed(1) + 'MB'; }
 /* misc                                                                */
 /* ------------------------------------------------------------------ */
 let toastTimer = null;
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+function toast(msg, sub) {
+  const el = $('#toast');
+  if (sub) {
+    el.innerHTML = '<b>' + esc(msg) + '</b><span>' + esc(sub) + '</span>';
+  } else {
+    el.textContent = msg;
+  }
+  el.classList.toggle('with-sub', !!sub);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), sub ? 5200 : 2600);
+}
+
+/* 把 ~/Music/... 这种路径缩短，窄屏也能看全 */
+function shortPath(p) {
+  if (!p) return '';
+  let s = String(p).replace(/^\/home\/[^/]+/, '~');
+  if (s.length <= 40) return s;
+  const parts = s.split('/');
+  const file = parts.pop();
+  return parts.slice(0, 2).join('/') + '/…/' + file;
+}
+
+function copyText(t) {
+  const ta = document.createElement('textarea');
+  ta.value = t;
+  ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
 }
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;

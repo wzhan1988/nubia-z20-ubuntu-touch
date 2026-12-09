@@ -8,20 +8,20 @@
 [hidden] { display: none !important; }
 
 :root {
-  /* 配色取自参考稿 FLUX：近黑底 + 紫青强调 */
-  --ink: #06070b;
-  --ink-2: #0b0d13;
-  --ink-3: #12151d;
-  --ink-4: #1b1f2a;
-  --line: rgba(255, 255, 255, .09);
-  --line-2: rgba(255, 255, 255, .16);
-  --text: #eef1f7;
-  --muted: rgba(238, 241, 247, .46);
-  --muted-2: rgba(238, 241, 247, .28);
-  --amber: #7c5cff;
-  --coral: #22d3ee;
-  --mint: #34d399;
-  --grad: linear-gradient(100deg, var(--amber), var(--coral));
+  /* 浅色清新主题：雾白底 + 湖水蓝/薄荷绿，保留 FLUX 的结构与玻璃质感 */
+  --ink: #eef6fb;
+  --ink-2: #ffffff;
+  --ink-3: #e6f1f8;
+  --ink-4: #d6e6f0;
+  --line: rgba(15, 45, 70, .10);
+  --line-2: rgba(15, 45, 70, .18);
+  --text: #10222f;
+  --muted: rgba(16, 34, 47, .56);
+  --muted-2: rgba(16, 34, 47, .36);
+  --amber: #2f9fe0;
+  --coral: #35c9a6;
+  --mint: #35c9a6;
+  --grad: linear-gradient(100deg, #3aa8ec, #3fd0a6);
 }
 
 html, body {
@@ -33,14 +33,14 @@ html, body {
 body {
   background-color: var(--ink);
   background-image:
-    radial-gradient(520px 420px at 6% -8%, rgba(124, 92, 255, .38), transparent 62%),
-    radial-gradient(560px 460px at 104% 108%, rgba(34, 211, 238, .24), transparent 62%);
+    radial-gradient(520px 420px at 6% -8%, rgba(58, 168, 236, .20), transparent 62%),
+    radial-gradient(560px 460px at 104% 108%, rgba(63, 208, 166, .18), transparent 62%);
   background-attachment: fixed;
 }
 .grain { display: none; }
 
-/* 渐变上的文字用深色，和参考稿一致 */
-.search button, .t-btn.play, .r-act .a-play:hover { color: #06070b; }
+/* 浅色渐变上的文字用白色 */
+.search button, .t-btn.play, .r-act .a-play:hover { color: #fff; }
 
 ::-webkit-scrollbar { width: 0; height: 0; }
 
@@ -110,7 +110,15 @@ body {
   .r-title .artist { font-size: 12.5px; }
 
   .r-act { opacity: 1; gap: 6px; }
-  .r-act button { width: 40px; height: 40px; border-radius: 50%; }
+  .r-act button {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: #fff;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    box-shadow: 0 4px 12px -8px rgba(16, 34, 47, .5);
+  }
+  .r-act .a-play { color: var(--amber); }
+  .r-act button:hover { background: #fff; border-color: var(--amber); }
 
   .placeholder { padding: 6vh 20px; }
   .placeholder h2 { font-size: 17px; }
@@ -154,12 +162,12 @@ body {
 
 /* ---------------- FLUX 质感：玻璃分层 ---------------- */
 .chip {
-  background: rgba(255, 255, 255, .04);
+  background: rgba(255, 255, 255, .78);
   border: 1px solid var(--line);
 }
 .chip.on {
-  background: rgba(124, 92, 255, .16);
-  border-color: rgba(124, 92, 255, .45);
+  background: rgba(47, 159, 224, .14);
+  border-color: rgba(47, 159, 224, .50);
   color: var(--text);
 }
 .chip.on .dot {
@@ -167,22 +175,22 @@ body {
   box-shadow: 0 0 8px var(--coral);
 }
 
-.row:hover { background: rgba(255, 255, 255, .05); }
+.row:hover { background: rgba(15, 45, 70, .05); }
 .row.playing {
-  background: linear-gradient(90deg, rgba(124, 92, 255, .18), rgba(34, 211, 238, .06));
+  background: linear-gradient(90deg, rgba(47, 159, 224, .16), rgba(53, 201, 166, .10));
 }
 
 .player {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .03));
+  background: linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(255, 255, 255, .82));
   border-top: 1px solid var(--line);
   -webkit-backdrop-filter: blur(22px) saturate(140%);
   backdrop-filter: blur(22px) saturate(140%);
 }
 .search {
-  background: rgba(255, 255, 255, .05);
+  background: rgba(255, 255, 255, .92);
   border: 1px solid var(--line);
 }
 .search:focus-within {
-  border-color: rgba(124, 92, 255, .55);
-  box-shadow: 0 0 0 4px rgba(124, 92, 255, .10);
+  border-color: rgba(47, 159, 224, .55);
+  box-shadow: 0 0 0 4px rgba(47, 159, 224, .12);
 }

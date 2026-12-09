@@ -6,7 +6,7 @@ MainView {
     id: root
     applicationName: "com.example.musicdl"
     // 与 Suru 深色外壳一致：状态栏背后也是深色，避免出现浅色白带
-    backgroundColor: "#06070b"
+    backgroundColor: "#0f1a26"
     width: units.gu(50)
     height: units.gu(90)
     anchorToKeyboard: false
@@ -27,7 +27,7 @@ MainView {
             url: root.backendUrl
             zoomFactor: 2.0
             // 与 Suru 深色外壳一致：状态栏背后也是深色，避免出现浅色白带
-    backgroundColor: "#06070b"
+    backgroundColor: "#0f1a26"
 
             settings.javascriptEnabled: true
             settings.localStorageEnabled: true
@@ -58,7 +58,7 @@ MainView {
         Rectangle {
             id: loadingOverlay
             anchors.fill: parent
-            color: "#06070b"
+            color: "#0f1a26"
             visible: true
 
             Column {

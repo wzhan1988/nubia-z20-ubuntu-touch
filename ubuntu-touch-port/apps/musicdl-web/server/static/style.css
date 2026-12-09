@@ -150,7 +150,7 @@ body{display:grid;grid-template-rows:auto auto 1fr var(--player-h);height:100vh}
 .np-artist{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .np-lyric-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);
   font-family:var(--font-d);font-size:13px;color:var(--muted);flex-shrink:0;transition:all .15s}
-.np-lyric-btn:hover,.np-lyric-btn.on{color:var(--text);border-color:var(--coral);background:rgba(255,107,157,.12)}
+.np-lyric-btn:hover,.np-lyric-btn.on{color:var(--text);border-color:var(--amber);background:rgba(47,159,224,.12)}
 
 .np-center{display:flex;flex-direction:column;align-items:center;gap:9px}
 .transport{display:flex;align-items:center;gap:16px}
@@ -163,7 +163,7 @@ body{display:grid;grid-template-rows:auto auto 1fr var(--player-h);height:100vh}
 .time:last-child{text-align:right}
 .seek-track{flex:1;height:5px;background:var(--ink-4);border-radius:3px;position:relative;cursor:pointer}
 .seek-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--grad);border-radius:3px}
-.seek-knob{position:absolute;top:50%;left:0;width:12px;height:12px;border-radius:50%;background:#fff;
+.seek-knob{position:absolute;top:50%;left:0;width:12px;height:12px;border-radius:50%;background:var(--amber);
   transform:translate(-50%,-50%) scale(0);transition:transform .12s;box-shadow:0 1px 6px rgba(0,0,0,.5)}
 .seek-track:hover .seek-knob{transform:translate(-50%,-50%) scale(1)}
 
@@ -217,6 +217,14 @@ body{display:grid;grid-template-rows:auto auto 1fr var(--player-h);height:100vh}
   background:var(--ink-4);color:var(--text);padding:11px 20px;border-radius:11px;font-size:13.5px;
   border:1px solid var(--line-2);opacity:0;pointer-events:none;transition:all .3s;z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .toast.show{opacity:1;transform:translateX(-50%)}
+.toast.with-sub{display:flex;flex-direction:column;gap:3px;text-align:center;max-width:82vw;pointer-events:none}
+.toast.with-sub b{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast.with-sub span{font-family:var(--font-m);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 下载完成后显示的本地路径（点击复制） */
+.dl-path{margin-top:9px;font-family:var(--font-m);font-size:10.5px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:color .15s}
+.dl-path:active{color:var(--amber)}
 
 @media (max-width:880px){
   .results-head .col-album,.results-head .col-size,.r-album,.r-size{display:none}

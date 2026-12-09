@@ -319,8 +319,29 @@ def run_download(download_id, token):
             os.replace(tmp, path)
             _set_dl(download_id, status='done', downloaded=done,
                     total=total or done, speed=0, name=fname, path=path)
+            _short_dir = os.path.dirname(path).replace(os.path.expanduser('~'), '~')
+            _notify('下载完成', '%s 已保存到 %s' % (fname, _short_dir))
     except Exception as err:
         _set_dl(download_id, status='error', message=str(err))
+
+
+def _notify(title, body):
+    '''发一条 Lomiri 系统通知：应用切到后台或锁屏时，下载结果也能看到。
+       环境里没有 notifications 服务时静默失败。'''
+    try:
+        import subprocess
+        env = dict(os.environ)
+        rt = env.get('XDG_RUNTIME_DIR') or '/run/user/%d' % os.getuid()
+        env.setdefault('DBUS_SESSION_BUS_ADDRESS', 'unix:path=%s/bus' % rt)
+        subprocess.Popen([
+            'gdbus', 'call', '--session',
+            '--dest', 'org.freedesktop.Notifications',
+            '--object-path', '/org/freedesktop/Notifications',
+            '--method', 'org.freedesktop.Notifications.Notify',
+            'musicdl', '0', '', title, body, '[]', '{}', '5000',
+        ], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
 
 
 def _set_dl(download_id, **fields):
