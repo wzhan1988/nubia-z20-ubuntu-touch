@@ -1,0 +1,136 @@
+/* ------------------------------------------------------------------
+   Ubuntu Touch (NX627J) 适配层
+   - 手机竖屏布局（CSS 视口 540px 宽 / DPR 2）
+   - 默认使用 Suru 深色配色，运行时由 QML 注入系统主题色覆盖
+   ------------------------------------------------------------------ */
+
+/* [hidden] 在 .placeholder 等类名带 display 时会被覆盖，这里强制生效 */
+[hidden] { display: none !important; }
+
+:root {
+  --ink: #1b1b1b;
+  --ink-2: #232323;
+  --ink-3: #2c2c2c;
+  --ink-4: #3a3a3a;
+  --line: rgba(255, 255, 255, .10);
+  --line-2: rgba(255, 255, 255, .18);
+  --text: #f7f7f7;
+  --muted: #a4a4a4;
+  --muted-2: #7a7a7a;
+  --amber: #e95420;
+  --coral: #f9a05c;
+  --mint: #3eb34f;
+  --grad: linear-gradient(100deg, var(--amber), var(--coral));
+}
+
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body { background-image: none; }
+.grain { display: none; }
+
+/* 按钮上的文字在橙色渐变上应为白色 */
+.search button, .t-btn.play, .r-act .a-play:hover { color: #fff; }
+
+::-webkit-scrollbar { width: 0; height: 0; }
+
+/* ---------------- 手机竖屏 ---------------- */
+@media (max-width: 620px) {
+  /* 播放条：封面 44 + 控制 44 + 进度 18 + 内边距，留够高度否则进度条被裁 */
+  :root { --player-h: 140px; }
+
+  body {
+    grid-template-rows: auto auto 1fr var(--player-h);
+    /* 网页视口从状态栏下沿开始（物理 64px），只需一点呼吸空间 */
+    padding-top: 72px;
+    padding-bottom: 14px;
+  }
+
+  /* 顶栏：品牌一行 + 搜索框一行 */
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px 6px;
+  }
+  .brand { gap: 10px; }
+  .brand-mark { height: 22px; width: 26px; }
+  .brand-text h1 { font-size: 18px; }
+  .brand-text p { display: none; }
+
+  .search {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 2px 4px 2px 12px;
+    border-radius: 12px;
+  }
+  .search input { font-size: 15px; padding: 9px 0; }
+  .search button { padding: 10px 18px; border-radius: 10px; font-size: 14px; }
+
+  /* 音乐源：横向滑动 */
+  .sourcebar { padding: 2px 12px 8px; gap: 8px; }
+  .sourcebar-label { display: none; }
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .chip { flex-shrink: 0; padding: 7px 14px; font-size: 12.5px; }
+  .sourcebar-hint { margin-left: 0; flex-shrink: 0; font-size: 11px; }
+
+  /* 结果列表：封面 + 标题/艺人 + 操作 */
+  .results-wrap { padding: 0 8px 6px; }
+  .results-head { display: none; }
+  .results { gap: 0; }
+
+  .row {
+    grid-template-columns: 52px 1fr auto;
+    gap: 12px;
+    height: 66px;
+    padding: 0 8px;
+    border-radius: 10px;
+  }
+  .row:hover { background: none; }
+  .r-album, .r-dur, .r-size, .r-src { display: none; }
+  .r-cover { width: 48px; height: 48px; border-radius: 10px; }
+  .r-title .name { font-size: 15.5px; }
+  .r-title .artist { font-size: 12.5px; }
+
+  .r-act { opacity: 1; gap: 6px; }
+  .r-act button { width: 40px; height: 40px; border-radius: 50%; }
+
+  .placeholder { padding: 6vh 20px; }
+  .placeholder h2 { font-size: 17px; }
+
+  /* 播放条：元信息 → 控制 → 进度 */
+  .player {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 14px 12px;
+    border-radius: 14px 14px 0 0;
+  }
+  .np-meta { order: 1; gap: 11px; }
+  .np-cover { width: 44px; height: 44px; border-radius: 8px; }
+  .np-title { font-size: 14.5px; }
+  .np-artist { font-size: 12px; margin-top: 2px; }
+  .np-lyric-btn { width: 30px; height: 30px; font-size: 12px; }
+
+  .np-center { order: 2; gap: 2px; margin-top: -2px; }
+  .transport { gap: 26px; }
+  .t-btn { width: 36px; height: 36px; }
+  .t-btn.play { width: 44px; height: 44px; }
+  .seek { gap: 8px; }
+  .seek-track { height: 4px; }
+  .time { font-size: 10.5px; }
+
+  .np-right { display: none; }
+
+  .lyrics-panel, .dl-drawer { width: 100%; }
+  .toast { bottom: calc(var(--player-h) + 12px); }
+}

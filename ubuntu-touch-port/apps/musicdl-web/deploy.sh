@@ -1,0 +1,38 @@
+#!/bin/bash
+# 把 musicdl-web 打包成 click 应用并安装到 NX627J (Ubuntu Touch 24.04)
+# 用法: ./deploy.sh [user@host]
+set -euo pipefail
+
+DEVICE="${1:-root@192.0.2.10}"
+SSH="ssh -i $HOME/.ssh/id_z20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+VER=$(python3 -c "import json;print(json.load(open('$HERE/manifest.json'))['version'])")
+PKG=$(python3 -c "import json;print(json.load(open('$HERE/manifest.json'))['name'])")
+CLICK="${PKG}_${VER}_arm64.click"
+
+echo "==> 同步源码到 $DEVICE"
+$SSH "$DEVICE" 'rm -rf /root/musicdl-build && mkdir -p /root/musicdl-build'
+rsync -a --exclude '__pycache__' --exclude 'README.upstream.md' --exclude 'deploy.sh' \
+      -e "ssh -i $HOME/.ssh/id_z20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
+      "$HERE"/ "$DEVICE":/root/musicdl-build/
+
+echo "==> 构建 click"
+$SSH "$DEVICE" "cd /root && rm -f $CLICK && click build musicdl-build && ls -l /root/$CLICK"
+
+echo "==> 安装并注册给 phablet"
+# 注意：本机 click 没有 uninstall 子命令；同版本重装会让 dpkg 走 upgrade 分支
+# （报 "unable to make backup link"），所以先 unregister + 删目录，再全新安装。
+$SSH "$DEVICE" "
+  set -e
+  click unregister --user=phablet $PKG $VER >/dev/null 2>&1 || true
+  rm -rf /opt/click.ubuntu.com/$PKG
+  rm -f /home/phablet/.local/share/applications/${PKG}_musicdl_${VER}.desktop
+  rm -f /home/phablet/.local/share/click/hooks/desktop/${PKG}_musicdl_${VER}.desktop
+  click install --allow-unauthenticated /root/$CLICK 2>&1 | tail -2
+  click register --user=phablet $PKG $VER
+  sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 \
+       systemctl --user restart click-user-hooks
+  sleep 2
+  ls /home/phablet/.local/share/applications/ | grep -i ${PKG##*.}
+"
+echo "==> 完成。启动: $SSH $DEVICE 'sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 lomiri-app-launch ${PKG}_musicdl_${VER}'"
