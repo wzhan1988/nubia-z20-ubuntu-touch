@@ -9,6 +9,7 @@
 #   kernel   firmware/out/mainline-probe/boot-mainF.img  -> kernel 2cd3ffe (Image-acm:
 #            has USB_CONFIGFS_ACM *and* NCM; the "proven" 9177549 kernel has no ACM,
 #            which makes every serial-channel conclusion a false negative)
+#            Override with UT_KERNEL_IMAGE=/path/to/Image to test a rebuilt kernel.
 #   dtb      firmware/nx627j-dtb-a11.bin
 #   dtbo     firmware/nx627j-recovery-dtbo-a11.bin
 #   busybox  extracted from any existing mini/Halium ramdisk (static aarch64)
@@ -67,8 +68,15 @@ def cpioget(blob, want):
     return None
 
 k, _ = parts(port / 'firmware/out/mainline-probe/boot-mainF.img')
+from os import environ
+override = environ.get('UT_KERNEL_IMAGE')
+if override:
+    k = Path(override).read_bytes()
+    src = override
+else:
+    src = 'boot-mainF.img'
 (work / 'Image').write_bytes(k)
-print(f"kernel {len(k)} bytes")
+print(f"kernel {len(k)} bytes from {src}")
 
 _, r = parts(port / 'firmware/out/mainline-probe/boot-mainG-nocontainer.img')
 bb = cpioget(r, 'bin/busybox')
@@ -83,6 +91,12 @@ mkdir -p "$EXTRA"
 cp "$PORT/tools/boot/ut-status" "$PORT/tools/boot/ut-mount-apexes" "$EXTRA/"
 cp "$PORT/tools/boot/ut-status.service" "$PORT/tools/boot/ut-shell.service" "$EXTRA/"
 chmod 0755 "$EXTRA/ut-status" "$EXTRA/ut-mount-apexes"
+# Optional same-tree WiFi module (built by porting qcacld-3.0 into this kernel):
+# the init script copies it to /lib/modules/4.14.83-perf/ in the new root.
+if [ -n "${UT_WLAN_KO:-}" ] && [ -f "${UT_WLAN_KO}" ]; then
+    cp "$UT_WLAN_KO" "$EXTRA/wlan.ko"
+    echo "wlan.ko $(stat -c %s "$UT_WLAN_KO") bytes from $UT_WLAN_KO"
+fi
 
 python3 "$PORT/tools/build-mini-initramfs.py" \
     "$WORK/busybox" "$PORT/tools/boot/ut-main-init" "$WORK/ramdisk.cpio.gz" "$EXTRA" >/dev/null

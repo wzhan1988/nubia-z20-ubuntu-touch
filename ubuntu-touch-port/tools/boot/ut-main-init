@@ -353,6 +353,21 @@ if [ "$s" = 1 ]; then
         printf '%s\n' '[Service]' 'ExecStartPre=' \
             > /newroot/etc/systemd/system/apparmor.service.d/zz-no-python.conf 2>/dev/null || :
     fi
+    # wlan.ko built from this same kernel tree (port of qcacld-3.0); drop it into
+    # the matching module directory so it can be insmod'ed after boot.
+    if [ -f /lib/wlan.ko ]; then
+        echo "WLAN_KO: found $(wc -c < /lib/wlan.ko) bytes" > /dev/console 2>/dev/null || :
+        "$B" mkdir -p /newroot/root/modules 2>/dev/null || :
+        "$B" cp /lib/wlan.ko /newroot/root/modules/wlan.ko 2>/dev/null \
+            && echo "WLAN_KO: copied to /root/modules" > /dev/console 2>/dev/null \
+            || echo "WLAN_KO: root copy FAILED" > /dev/console 2>/dev/null
+        "$B" mkdir -p /newroot/usr/lib/modules/4.14.83-perf 2>/dev/null || :
+        "$B" cp /lib/wlan.ko /newroot/usr/lib/modules/4.14.83-perf/wlan.ko 2>/dev/null \
+            && echo "WLAN_KO: copied to /usr/lib/modules" > /dev/console 2>/dev/null \
+            || echo "WLAN_KO: modules copy FAILED" > /dev/console 2>/dev/null
+    else
+        echo "WLAN_KO: MISSING in initramfs" > /dev/console 2>/dev/null || :
+    fi
     # The earlier rootfs injection left a reporter that rebinds the gadget to write
     # a tag. On the serial channel that tears the console down, so mask it.
     "$B" ln -sf /dev/null /newroot/etc/systemd/system/ut-main-report.service 2>/dev/null || :
@@ -365,12 +380,91 @@ if [ "$s" = 1 ]; then
     # tears down the CDC-ACM console the moment the container comes up.
     if "$B" grep -q 'ut.keepserial=1' /proc/cmdline 2>/dev/null; then
         "$B" ln -sf /dev/null /newroot/etc/systemd/system/usb-moded.service 2>/dev/null || :
-        say "usb-moded masked by cmdline"
+        # Starting the container from sysinit is what wedged the boot. A late start at
+        # multi-user was proven on the device: container RUNNING in ~1 s, readiness
+        # waits (.coldboot_done / property_service / sdk / apexd) all satisfied, serial
+        # intact. Move the pull edge from sysinit.target to multi-user.target and order
+        # the container ahead of the display manager.
+        for w in /newroot/usr/lib/systemd/system/sysinit.target.wants/lxc-android-config.service \
+                 /newroot/etc/systemd/system/sysinit.target.wants/lxc-android-config.service; do
+            "$B" rm -f "$w" 2>/dev/null || :
+        done
+        "$B" mkdir -p /newroot/etc/systemd/system/lxc-android-config.service.d 2>/dev/null || :
+        printf '%s\n' '[Unit]' 'Before=' 'Before=lightdm.service' \
+            > /newroot/etc/systemd/system/lxc-android-config.service.d/zz-late-start.conf 2>/dev/null || :
+        "$B" mkdir -p /newroot/etc/systemd/system/multi-user.target.wants 2>/dev/null || :
+        "$B" ln -sf /usr/lib/systemd/system/lxc-android-config.service \
+            /newroot/etc/systemd/system/multi-user.target.wants/lxc-android-config.service 2>/dev/null || :
+        say "container moved to multi-user by cmdline"
     fi
     if "$B" grep -q 'ut.nocontainer=1' /proc/cmdline 2>/dev/null; then
         "$B" ln -sf /dev/null /newroot/etc/systemd/system/lxc-android-config.service 2>/dev/null || :
         say "container disabled by cmdline"
     fi
+    # libdeviceinfo resolves the device config from the Android codename
+    # (ro.product.device = NX627J, file name must match, top-level key must match too)
+    # and silently falls back to generic values when it is missing. Without it the
+    # compositor logs "No device yaml config found!" and never creates /run/mir_socket.
+    "$B" mkdir -p /newroot/etc/deviceinfo/devices 2>/dev/null || :
+    if [ ! -f /newroot/etc/deviceinfo/devices/NX627J.yaml ]; then
+        printf '%s\n' 'NX627J:' '  Names:' '    - NX627J' '    - MTP' \
+            '  PrettyName: nubia Z20' '  DeviceType: phone' '  GridUnit: 21' \
+            '  PrimaryOrientation: Portrait' '  WebkitDpr: 2' \
+            > /newroot/etc/deviceinfo/devices/NX627J.yaml 2>/dev/null || :
+        say "deviceinfo yaml injected"
+    fi
+    # Mir's android2 platform loads eglSubDriverAndroid.so through the hybris
+    # linker, but that library only exists in /vendor/lib64/egl and LightDM
+    # strips the environment it hands to the system compositor, so export the
+    # search path inside the wrapper itself.
+    if ! "$B" grep -q HYBRIS_LD_LIBRARY_PATH /newroot/usr/share/ubuntu-touch-session/lsc-wrapper 2>/dev/null; then
+        "$B" awk '/^exec lomiri-system-compositor/ { print "export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/system/lib64/egl:/vendor/lib64:/vendor/lib64/egl:/odm/lib64:/odm/lib64/egl" } { print }' \
+            /newroot/usr/share/ubuntu-touch-session/lsc-wrapper > /newroot/usr/share/ubuntu-touch-session/lsc-wrapper.new 2>/dev/null &&
+            "$B" chmod 755 /newroot/usr/share/ubuntu-touch-session/lsc-wrapper.new 2>/dev/null &&
+            "$B" mv /newroot/usr/share/ubuntu-touch-session/lsc-wrapper.new /newroot/usr/share/ubuntu-touch-session/lsc-wrapper 2>/dev/null
+        say "hybris egl path injected into lsc-wrapper"
+    fi
+    # With security=selinux the kernel starts SELinux before any policy exists, so
+    # both vndservicemanager and the vendor composer HAL see a policy-less kernel and
+    # fail (selinux_status_open / "Unknown class service_manager"). Load the Android
+    # precompiled policy once the container has mounted selinuxfs, then restart both
+    # services so they re-check with the policy in place, and bind the patched HIDL
+    # 2.1 client (descriptor rewritten to 2.4) because the vendor only ships 2.4.
+    "$B" mkdir -p /newroot/usr/local/sbin 2>/dev/null || :
+    "$B" cat > /newroot/usr/local/sbin/ut-hwc-fix.sh <<'HWCFIX'
+#!/bin/sh
+# selinuxfs appears once the Android init inside the container mounts it.
+i=0
+while [ $i -lt 10 ] && [ ! -e /sys/fs/selinux/load ]; do sleep 1; i=$((i+1)); done
+if [ -e /sys/fs/selinux/load ] && [ -f /vendor/etc/selinux/precompiled_sepolicy ]; then
+    dd if=/vendor/etc/selinux/precompiled_sepolicy of=/sys/fs/selinux/load bs=1048576 2>/dev/null || true
+fi
+mkdir -p /root 2>/dev/null || true
+if [ ! -f /root/hidl21.so ] && [ -f /system/lib64/android.hardware.graphics.composer@2.1.so ]; then
+    cp /system/lib64/android.hardware.graphics.composer@2.1.so /root/hidl21.so 2>/dev/null || true
+    perl -pi -e 's/composer\@2\.1\./composer\@2.4./g' /root/hidl21.so 2>/dev/null || true
+fi
+if [ -f /root/hidl21.so ]; then
+    mount --bind /root/hidl21.so /system/lib64/android.hardware.graphics.composer@2.1.so 2>/dev/null || true
+fi
+# vndservicemanager caches the no-policy state; give it a clean start first, then
+# restart the composer so its QService registration happens against a live manager.
+pkill -9 -f /vendor/bin/vndservicemanager 2>/dev/null || true
+sleep 2
+pkill -9 -f /vendor/bin/hw/android.hardware.graphics.composer@2.4-service 2>/dev/null || true
+sleep 4
+HWCFIX
+    "$B" chmod 0755 /newroot/usr/local/sbin/ut-hwc-fix.sh 2>/dev/null || :
+    printf '%s\n' '[Unit]' 'Description=Load Android SELinux policy and align HWC composer version' \
+        'After=lxc-android-config.service' 'Before=lightdm.service' \
+        'Requires=lxc-android-config.service' \
+        '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+        'ExecStart=/usr/local/sbin/ut-hwc-fix.sh' \
+        '' '[Install]' 'WantedBy=multi-user.target' \
+        > /newroot/etc/systemd/system/ut-hwc-fix.service 2>/dev/null || :
+    "$B" ln -sf /etc/systemd/system/ut-hwc-fix.service \
+        /newroot/etc/systemd/system/multi-user.target.wants/ut-hwc-fix.service 2>/dev/null || :
+    say "hwc fix service injected"
     for u in ut-status.service ut-shell.service; do
         [ -f "/lib/$u" ] || continue
         "$B" cp "/lib/$u" "/newroot/etc/systemd/system/$u" 2>/dev/null || :
