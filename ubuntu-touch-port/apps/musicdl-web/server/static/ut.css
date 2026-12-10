@@ -52,8 +52,11 @@ body {
 
   body {
     grid-template-rows: auto auto 1fr var(--player-h);
-    /* 网页已由 QML 上移到屏幕顶端：让出状态栏（物理 64px ≈ 34 CSS px）即可 */
-    padding-top: 34px;
+    /* 真机实测：Lomiri 的 Page(header:null) 不做状态栏预留，但窗口/webview 本身
+       已经从状态栏下沿开始（webview 顶部 = 屏幕 y=64 物理 px）。
+       所以网页**不需要**再让状态栏，padding-top 必须是 0，
+       任何非零值都会变成状态栏下方那块多余空白。 */
+    padding-top: 0;
     padding-bottom: 14px;
   }
 

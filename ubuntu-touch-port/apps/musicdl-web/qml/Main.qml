@@ -5,7 +5,7 @@ import QtWebEngine 1.10
 MainView {
     id: root
     applicationName: "com.example.musicdl"
-    // 与 Suru 深色外壳一致：状态栏背后也是深色，避免出现浅色白带
+    // 与网页底色一致：万一网页还没画上，露出的也是同一种浅色，不会出现色块
     backgroundColor: "#eef6fb"
     width: units.gu(50)
     height: units.gu(90)
@@ -16,86 +16,81 @@ MainView {
 
     property int loadAttempts: 0
 
-    Page {
-        id: page
+    // 注意：这里**不能**再包一层 Lomiri 的 Page。
+    // 真机颜色探针实测：MainView 自己已按状态栏内缩 63 物理 px，而 Page 又在其
+    // 内部额外预留 units.gu(4)（=126 物理 px），于是 WebEngineView 被推到 y≈190，
+    // 露出 MainView 底色 —— 那就是屏幕上那块"空白"。
+    // 直接把 WebEngineView 挂在 MainView 下：网页从状态栏下沿开始。
+    WebEngineView {
+        id: webview
         anchors.fill: parent
-        header: null
+        url: root.backendUrl
+        zoomFactor: 2.0
+        backgroundColor: "#eef6fb"
 
-        // Lomiri 的 Page 即使 header 为 null，也会给状态栏预留约 32dp，
-        // 与网页自己的 padding 叠加就变成顶上的一大块空白。
-        // 用负的 topMargin 把网页整体上提，让网页从屏幕最顶端开始，
-        // 状态栏高度改由网页 CSS（body padding-top + 顶部深色带）处理。
-        WebEngineView {
-            id: webview
-            anchors { fill: parent; topMargin: -units.gu(4) }
-            url: root.backendUrl
-            zoomFactor: 2.0
-            backgroundColor: "#eef6fb"
+        settings.javascriptEnabled: true
+        settings.localStorageEnabled: true
+        settings.playbackRequiresUserGesture: false
+        settings.autoLoadImages: true
+        settings.fullScreenSupportEnabled: true
+        settings.showScrollBars: false
 
-            settings.javascriptEnabled: true
-            settings.localStorageEnabled: true
-            settings.playbackRequiresUserGesture: false
-            settings.autoLoadImages: true
-            settings.fullScreenSupportEnabled: true
-            settings.showScrollBars: false
-
-            onLoadingChanged: {
-                if (loadRequest.status === WebEngineView.LoadSucceededStatus) {
-                    root.loadAttempts = 0
-                    loadingOverlay.visible = false
-                }
-                if (loadRequest.status === WebEngineView.LoadFailedStatus) {
-                    loadingOverlay.visible = true
-                    loadingLabel.text = i18n.tr("无法连接本地服务\n%1").arg(loadRequest.errorString)
-                    root.loadAttempts += 1
-                    if (root.loadAttempts < 15)
-                        retryTimer.restart()
-                }
+        onLoadingChanged: {
+            if (loadRequest.status === WebEngineView.LoadSucceededStatus) {
+                root.loadAttempts = 0
+                loadingOverlay.visible = false
             }
-
-            onNewViewRequested: {
-                // 播放器不产生新窗口，忽略
+            if (loadRequest.status === WebEngineView.LoadFailedStatus) {
+                loadingOverlay.visible = true
+                loadingLabel.text = i18n.tr("无法连接本地服务\n%1").arg(loadRequest.errorString)
+                root.loadAttempts += 1
+                if (root.loadAttempts < 15)
+                    retryTimer.restart()
             }
         }
 
-        Rectangle {
-            id: loadingOverlay
-            anchors.fill: parent
-            color: "#0f1a26"
-            visible: true
+        onNewViewRequested: {
+            // 播放器不产生新窗口，忽略
+        }
+    }
 
-            Column {
-                anchors.centerIn: parent
-                spacing: units.gu(2)
+    Rectangle {
+        id: loadingOverlay
+        anchors.fill: parent
+        color: "#0f1a26"
+        visible: true
 
-                Icon {
-                    name: "audio-x-generic"
-                    width: units.gu(8)
-                    height: units.gu(8)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    color: Theme.palette.selected.background
-                }
+        Column {
+            anchors.centerIn: parent
+            spacing: units.gu(2)
 
-                Label {
-                    id: loadingLabel
-                    text: i18n.tr("正在启动音乐服务…")
-                    color: Theme.palette.normal.foreground
-                    fontSize: "medium"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
+            Icon {
+                name: "audio-x-generic"
+                width: units.gu(8)
+                height: units.gu(8)
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: Theme.palette.selected.background
+            }
 
-                ActivityIndicator {
-                    running: loadingOverlay.visible
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
+            Label {
+                id: loadingLabel
+                text: i18n.tr("正在启动音乐服务…")
+                color: Theme.palette.normal.foreground
+                fontSize: "medium"
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
+            ActivityIndicator {
+                running: loadingOverlay.visible
+                anchors.horizontalCenter: parent.horizontalCenter
             }
         }
+    }
 
-        Timer {
-            id: retryTimer
-            interval: 1500
-            repeat: false
-            onTriggered: webview.reload()
-        }
+    Timer {
+        id: retryTimer
+        interval: 1500
+        repeat: false
+        onTriggered: webview.reload()
     }
 }
