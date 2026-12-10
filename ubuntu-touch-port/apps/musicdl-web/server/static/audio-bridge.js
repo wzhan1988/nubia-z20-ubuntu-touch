@@ -110,7 +110,9 @@
   };
   RemotePlayer.prototype.pause = function () {
     this._state = 'paused';
-    call('/pause').catch(function () {});
+    // 必须显式 POST：call() 在 body 为空时会退化成 GET，守护进程只认 POST，
+    // 结果就是「点了暂停还在放」。
+    call('/pause', {}).catch(function () {});
   };
 
   RemotePlayer.prototype._poll = function () {
