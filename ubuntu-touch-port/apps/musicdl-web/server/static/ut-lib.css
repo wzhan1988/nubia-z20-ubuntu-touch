@@ -1,0 +1,253 @@
+/* ------------------------------------------------------------------
+   我的音乐库抽屉（播放列表 / 已下载 / 播放记录）
+   沿用 Suru 语言：白面、1px 分隔线、2px 圆角、橙色只做强调。
+   ------------------------------------------------------------------ */
+
+.lib-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: var(--player-h);
+  width: 380px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink-2);
+  border-left: 1px solid var(--line);
+  z-index: 6;
+  transform: translateX(101%);
+  transition: transform .3s cubic-bezier(.4, 0, .2, 1);
+}
+.lib-drawer.open { transform: none; }
+
+/* ---------------- 头部标签页 ---------------- */
+.lib-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 6px 0 8px;
+  background: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.lib-tabs { display: flex; flex: 1; min-width: 0; }
+.lib-tab {
+  padding: 11px 12px 10px;
+  font-size: 15px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.lib-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--amber);
+  font-weight: 500;
+}
+.lib-tab:active { background: rgba(0, 0, 0, .05); }
+.lib-close {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  border-radius: 2px;
+  color: var(--muted);
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.lib-close:active { background: rgba(0, 0, 0, .08); }
+
+/* ---------------- 内容区 ---------------- */
+.lib-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--ink);
+  -webkit-overflow-scrolling: touch;
+}
+.lib-pane { display: none; padding-bottom: 18px; }
+.lib-pane.on { display: block; }
+
+.lib-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 10px;
+}
+.lib-pill {
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  padding: 8px 15px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--amber);
+  background: transparent;
+}
+.lib-pill:active { background: rgba(233, 84, 32, .08); }
+.lib-pill.ghost { color: var(--muted); font-weight: 400; margin-left: auto; }
+.lib-pill:disabled { opacity: .35; }
+.lib-count {
+  font-family: var(--font-m);
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.lib-sect {
+  padding: 14px 14px 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  font-family: var(--font-m);
+}
+
+/* ---------------- 列表 ---------------- */
+.lib-list { list-style: none; margin: 0; padding: 0; }
+.lib-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.lib-item:active { background: rgba(0, 0, 0, .05); }
+.lib-item.playing { background: rgba(233, 84, 32, .08); }
+.lib-item.playing .li-title { color: var(--amber); }
+.lib-item.dim .li-title { color: var(--muted-2); }
+
+.li-num {
+  flex: 0 0 20px;
+  width: 20px;
+  text-align: center;
+  font-family: var(--font-m);
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+.li-cover {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 2px;
+  background: var(--ink-3);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: rgba(0, 0, 0, .18);
+  font-size: 18px;
+}
+.li-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.li-main { flex: 1; min-width: 0; }
+.li-title {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.li-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.li-badge {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--amber);
+  border: 1px solid rgba(233, 84, 32, .45);
+  border-radius: 2px;
+  padding: 0 4px;
+  margin-left: 7px;
+  vertical-align: 1px;
+}
+.li-badge.warn { color: #a4453a; border-color: rgba(164, 69, 58, .4); }
+
+.li-act {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.li-act svg { width: 19px; height: 19px; }
+.li-act:active { background: rgba(0, 0, 0, .08); }
+.li-act.dim-tag {
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  padding: 0 6px;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  border-radius: 2px;
+}
+
+/* 正在播放的三条小竖线 */
+.li-eq { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 13px; }
+.li-eq i {
+  width: 2px;
+  background: var(--amber);
+  animation: lib-eq .9s ease-in-out infinite;
+}
+.li-eq i:nth-child(1) { height: 6px; animation-delay: 0s; }
+.li-eq i:nth-child(2) { height: 12px; animation-delay: .18s; }
+.li-eq i:nth-child(3) { height: 8px; animation-delay: .36s; }
+@keyframes lib-eq {
+  0%, 100% { transform: scaleY(.5); }
+  50% { transform: scaleY(1); }
+}
+
+.lib-empty {
+  padding: 34px 26px;
+  text-align: center;
+  color: var(--muted-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 抽屉里的实时下载项沿用 style.css 的 .dl-item，边框统一成 Suru 风格 */
+#dlList { padding: 8px 12px 4px; display: flex; flex-direction: column; gap: 8px; }
+#dlList:empty { padding: 0; }
+#dlList .dl-item {
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  background: var(--ink-2);
+  padding: 11px 13px;
+}
+#dlList .dl-item .dl-bar { height: 3px; border-radius: 0; margin: 9px 0 6px; background: rgba(0, 0, 0, .1); }
+#dlList .dl-item .dl-bar i { border-radius: 0; background: var(--amber); }
+#dlList .dl-item.done .dl-bar i { background: var(--mint); }
+#dlList .dl-item.done .dl-stat .s { color: var(--mint); }
+#dlList .dl-item.error .dl-bar i { background: #c0392b; }
+#dlList .dl-item .dl-name { font-size: 14px; }
+#dlList .dl-item .dl-path { font-size: 11px; }
+
+@media (max-width: 620px) {
+  .lib-drawer { width: 100%; border-left: 0; }
+  .lib-tab { font-size: 16px; padding: 12px 12px 11px; }
+  .li-title { font-size: 16.5px; }
+  .li-cover { flex-basis: 46px; width: 46px; height: 46px; }
+
+  /* 结果行多了一个「加入列表」键，把三个按钮收到 44 并压紧间距 */
+  .r-act { gap: 4px; }
+  .r-act button { width: 44px; height: 44px; }
+}
+
+/* 已加入播放列表的按钮：橙色实心提示，不占额外空间 */
+.r-act .a-add.on { color: var(--amber); }
+.r-act .a-add.on svg { stroke-width: 3; }
+
+/* style.css 给播放键的 hover 是渐变底 + 深色字，Suru 的 hover 只做淡灰覆盖 */
+.r-act .a-play:hover {
+  background: rgba(0, 0, 0, .06);
+  color: var(--amber);
+}

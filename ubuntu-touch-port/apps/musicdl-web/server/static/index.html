@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>声轨 · Soundtrack</title>
-<link rel="stylesheet" href="/static/style.css?v=39">
-<link rel="stylesheet" href="/static/ut.css?v=39">
-<link rel="stylesheet" href="/static/ut-player.css?v=39">
-<link rel="stylesheet" href="/static/ut-lyrics.css?v=39">
-<link rel="stylesheet" href="/static/suru.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
+<link rel="stylesheet" href="/static/ut.css?v=40">
+<link rel="stylesheet" href="/static/ut-player.css?v=40">
+<link rel="stylesheet" href="/static/ut-lyrics.css?v=40">
+<link rel="stylesheet" href="/static/suru.css?v=40">
+<link rel="stylesheet" href="/static/ut-lib.css?v=40">
 </head>
 <body>
 <div class="grain"></div>
@@ -67,13 +68,41 @@
   <div class="lyrics-scroll" id="lyricsScroll"></div>
 </aside>
 
-<!-- Downloads drawer -->
-<aside class="dl-drawer" id="dlDrawer">
-  <div class="dl-head">
-    <span>下载</span>
-    <button id="dlClose" aria-label="关闭下载面板">✕</button>
+<!-- Library drawer: 播放列表 / 已下载 / 播放记录 -->
+<aside class="lib-drawer" id="libDrawer">
+  <div class="lib-head">
+    <div class="lib-tabs" id="libTabs">
+      <button class="lib-tab on" data-tab="playlist" type="button">播放列表</button>
+      <button class="lib-tab" data-tab="downloads" type="button">已下载</button>
+      <button class="lib-tab" data-tab="history" type="button">播放记录</button>
+    </div>
+    <button class="lib-close" id="libClose" type="button" aria-label="关闭">✕</button>
   </div>
-  <ul class="dl-list" id="dlList"></ul>
+
+  <div class="lib-body">
+    <section class="lib-pane on" data-pane="playlist">
+      <div class="lib-actions">
+        <button class="lib-pill" id="plPlayAll" type="button">播放全部</button>
+        <span class="lib-count" id="plCount"></span>
+        <button class="lib-pill ghost" id="plClear" type="button">清空</button>
+      </div>
+      <ul class="lib-list" id="plList"></ul>
+    </section>
+
+    <section class="lib-pane" data-pane="downloads">
+      <ul class="lib-list" id="dlList"></ul>
+      <div class="lib-sect" id="dlHistHead" hidden>下载历史</div>
+      <ul class="lib-list" id="dlHist"></ul>
+    </section>
+
+    <section class="lib-pane" data-pane="history">
+      <div class="lib-actions">
+        <span class="lib-count" id="histCount"></span>
+        <button class="lib-pill ghost" id="histClear" type="button">清空记录</button>
+      </div>
+      <ul class="lib-list" id="histList"></ul>
+    </section>
+  </div>
 </aside>
 
 <!-- Now playing bar -->
@@ -114,8 +143,9 @@
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/app.js"></script>
-<script src="/static/ut-player.js"></script>
-<script src="/static/ut-lyrics.js"></script>
+<script src="/static/app.js?v=40"></script>
+<script src="/static/ut-player.js?v=40"></script>
+<script src="/static/ut-lyrics.js?v=40"></script>
+<script src="/static/ut-lib.js?v=40"></script>
 </body>
 </html>

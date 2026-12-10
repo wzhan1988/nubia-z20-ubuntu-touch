@@ -20,9 +20,12 @@ import json
 import queue
 import threading
 import requests
-from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
+from flask import (Flask, request, Response, jsonify, send_from_directory,
+                   send_file, stream_with_context)
 
 from musicdl import musicdl
+
+from library import Library
 
 
 # ---------------------------------------------------------------------------
@@ -112,6 +115,7 @@ class TrackRegistry:
 
 
 REGISTRY = TrackRegistry()
+LIB = Library()
 
 # 最近一次单源搜索的异常（用于前端/调试显式暴露，不再静默吞掉）
 LAST_SEARCH_ERROR = []
@@ -144,6 +148,35 @@ def _track_payload(song_info, token):
         'cover_url': s(song_info.cover_url),
         'has_lyric': bool(getattr(song_info, 'lyric', None)),
         'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+        'local': False,
+        'path': '',
+    }
+
+
+def _entry_from_registry(token, entry):
+    '''把内存 registry 里的一次搜索结果，转成可以落盘保存的完整条目。
+
+    保存 download_url / headers 是为了「重启后播放列表还能播」——musicdl 的
+    token 只活在进程内存里，光存 token 的话下次冷启动就是一堆死链。
+    '''
+    song = entry['song_info']
+    source = entry['source']
+    ext = str(getattr(song, 'ext', '') or '').lstrip('.').lower()
+    return {
+        'id': token,
+        'title': str(getattr(song, 'song_name', '') or '') or '未知曲目',
+        'artist': str(getattr(song, 'singers', '') or '') or '未知艺人',
+        'album': str(getattr(song, 'album', '') or ''),
+        'source': SUPPORTED_SOURCES.get(source, {}).get('short', source),
+        'ext': ext,
+        'duration': str(getattr(song, 'duration', '') or ''),
+        'file_size': str(getattr(song, 'file_size', '') or ''),
+        'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+        'url': getattr(song, 'download_url', None),
+        'headers': entry.get('headers') or {},
+        'cover_url': str(getattr(song, 'cover_url', '') or ''),
+        'has_lyric': bool(getattr(song, 'lyric', None)),
+        'added_at': int(time.time()),
     }
 
 
@@ -319,6 +352,18 @@ def run_download(download_id, token):
             os.replace(tmp, path)
             _set_dl(download_id, status='done', downloaded=done,
                     total=total or done, speed=0, name=fname, path=path)
+            # 落进「下载历史」：以后不用再搜索，直接用本地文件播放
+            try:
+                lib_entry = _entry_from_registry(token, entry)
+                lib_entry['path'] = path
+                lib_entry['size'] = done
+                LIB.add_download(lib_entry)
+                LIB.attach_path(token, path, done)
+                lyric = getattr(song, 'lyric', None)
+                if lyric:
+                    LIB.save_lyric(token, str(lyric))
+            except Exception:
+                pass
             _short_dir = os.path.dirname(path).replace(os.path.expanduser('~'), '~')
             _notify('下载完成', '%s 已保存到 %s' % (fname, _short_dir))
     except Exception as err:
@@ -408,29 +453,57 @@ def api_search():
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
+def _image_mime(head):
+    if head[:3] == b'\xff\xd8\xff':
+        return 'image/jpeg'
+    if head[:4] == b'\x89PNG':
+        return 'image/png'
+    if head[:4] == b'GIF8':
+        return 'image/gif'
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'image/webp'
+    return 'image/jpeg'
+
+
 @app.route('/api/stream/<token>')
 def api_stream(token):
-    '''Proxy the upstream audio with Range support so <audio> can seek.'''
+    '''Proxy the upstream audio with Range support so <audio> can seek.
+       已下载到本地的曲目直接读文件，不走网络、断网也能播。'''
+    local = LIB.local_path(token)
+    if local:
+        resp = send_file(local, conditional=True)
+        resp.headers['Cache-Control'] = 'no-cache'
+        return resp
+
     entry = REGISTRY.get(token)
-    if not entry:
-        return 'expired', 404
-    song = entry['song_info']
-    url = getattr(song, 'download_url', None)
+    if entry:
+        song = entry['song_info']
+        url = getattr(song, 'download_url', None)
+        upstream_headers = dict(entry['headers'])
+        cookies = entry['cookies']
+        ext = (str(song.ext) or 'mp3').lstrip('.').lower()
+    else:
+        saved = LIB.get(token)
+        if not saved:
+            return 'expired', 404
+        url = saved.get('url')
+        upstream_headers = dict(saved.get('headers') or {})
+        cookies = {}
+        ext = (saved.get('ext') or 'mp3').lstrip('.').lower()
+
     if not isinstance(url, str) or not url.startswith('http'):
         return 'no audio url', 404
 
-    upstream_headers = dict(entry['headers'])
     range_header = request.headers.get('Range')
     if range_header:
         upstream_headers['Range'] = range_header
 
     try:
-        up = requests.get(url, headers=upstream_headers, cookies=entry['cookies'],
+        up = requests.get(url, headers=upstream_headers, cookies=cookies,
                           stream=True, timeout=(10, 30), verify=False)
     except Exception as err:
         return f'upstream error: {err}', 502
 
-    ext = (str(song.ext) or 'mp3').lstrip('.').lower()
     resp_headers = {
         'Content-Type': RESULT_EXT_TO_MIME.get(ext, 'application/octet-stream'),
         'Accept-Ranges': 'bytes',
@@ -454,18 +527,39 @@ def api_stream(token):
 
 @app.route('/api/cover/<token>')
 def api_cover(token):
-    '''Proxy cover art (some hosts block hotlinking / need referer).'''
+    '''Proxy cover art (some hosts block hotlinking / need referer).
+       已有的本地封面直接读；抓下来的封面顺手存一份，重启后列表不至于全是空封面。'''
+    cached = LIB.cover_path(token)
+    if cached:
+        try:
+            with open(cached, 'rb') as fp:
+                head = fp.read(16)
+            return send_file(cached, mimetype=_image_mime(head), max_age=86400)
+        except OSError:
+            pass
+
     entry = REGISTRY.get(token)
-    if not entry:
-        return '', 404
-    url = getattr(entry['song_info'], 'cover_url', None)
+    if entry:
+        url = getattr(entry['song_info'], 'cover_url', None)
+        ua = entry['headers'].get('User-Agent', 'Mozilla/5.0')
+        persist = LIB.get(token) is not None
+    else:
+        saved = LIB.get(token)
+        if not saved:
+            return '', 404
+        url = saved.get('cover_url')
+        ua = (saved.get('headers') or {}).get('User-Agent', 'Mozilla/5.0')
+        persist = True
+
     if not isinstance(url, str) or not url.startswith('http'):
         return '', 404
     try:
-        up = requests.get(url, headers={'User-Agent': entry['headers'].get('User-Agent', 'Mozilla/5.0')},
-                          timeout=(10, 20), verify=False)
+        up = requests.get(url, headers={'User-Agent': ua}, timeout=(10, 20), verify=False)
+        ctype = up.headers.get('Content-Type', 'image/jpeg')
+        if up.status_code == 200 and persist:
+            LIB.save_cover(token, up.content)
         return Response(up.content, status=up.status_code,
-                        headers={'Content-Type': up.headers.get('Content-Type', 'image/jpeg'),
+                        headers={'Content-Type': ctype,
                                  'Cache-Control': 'public, max-age=86400'})
     except Exception:
         return '', 502
@@ -474,9 +568,112 @@ def api_cover(token):
 @app.route('/api/lyric/<token>')
 def api_lyric(token):
     entry = REGISTRY.get(token)
-    if not entry:
-        return jsonify({'lyric': ''})
-    return jsonify({'lyric': getattr(entry['song_info'], 'lyric', '') or ''})
+    if entry:
+        text = getattr(entry['song_info'], 'lyric', '') or ''
+        if text:
+            return jsonify({'lyric': str(text)})
+    return jsonify({'lyric': LIB.read_lyric(token)})
+
+
+# ---------------------------------------------------------------------------
+# 我的音乐库：播放列表 / 下载历史 / 播放记录 / 播放状态
+# ---------------------------------------------------------------------------
+@app.route('/api/library')
+def api_library():
+    return jsonify(LIB.snapshot())
+
+
+@app.route('/api/playlist/add', methods=['POST'])
+def api_playlist_add():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token') or data.get('id')
+    if not token:
+        return jsonify({'error': '缺少曲目'}), 400
+    entry = REGISTRY.get(token)
+    if entry:
+        added = LIB.add_playlist(_entry_from_registry(token, entry))
+        lyric = getattr(entry['song_info'], 'lyric', None)
+        if lyric:
+            LIB.save_lyric(token, str(lyric))
+    elif LIB.get(token):
+        added = False      # 已经在库里（播放列表或下载历史）
+    else:
+        return jsonify({'error': '曲目已过期，请重新搜索'}), 404
+    return jsonify({'added': added, 'library': LIB.snapshot()})
+
+
+@app.route('/api/playlist/remove', methods=['POST'])
+def api_playlist_remove():
+    data = request.get_json(force=True, silent=True) or {}
+    LIB.remove_playlist(data.get('token') or data.get('id'))
+    return jsonify({'library': LIB.snapshot()})
+
+
+@app.route('/api/playlist/clear', methods=['POST'])
+def api_playlist_clear():
+    LIB.clear_playlist()
+    return jsonify({'library': LIB.snapshot()})
+
+
+@app.route('/api/playlist/order', methods=['POST'])
+def api_playlist_order():
+    data = request.get_json(force=True, silent=True) or {}
+    ids = data.get('ids') or []
+    if isinstance(ids, list):
+        LIB.reorder_playlist([str(i) for i in ids])
+    return jsonify({'library': LIB.snapshot()})
+
+
+@app.route('/api/downloads/remove', methods=['POST'])
+def api_downloads_remove():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token') or data.get('id')
+    entry = LIB.get(token)
+    path = (entry or {}).get('path')
+    LIB.remove_download(token)
+    if data.get('delete_file') and path:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    return jsonify({'library': LIB.snapshot()})
+
+
+@app.route('/api/history/record', methods=['POST'])
+def api_history_record():
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token') or data.get('id')
+    if not token:
+        return jsonify({'error': '缺少曲目'}), 400
+    entry = LIB.get(token) or {}
+    LIB.record_history(token, entry.get('title', ''), entry.get('artist', ''))
+    return jsonify({'ok': True})
+
+
+@app.route('/api/history/clear', methods=['POST'])
+def api_history_clear():
+    LIB.clear_history()
+    return jsonify({'library': LIB.snapshot()})
+
+
+@app.route('/api/state', methods=['POST'])
+def api_state():
+    data = request.get_json(force=True, silent=True) or {}
+    fields = {}
+    if 'current' in data:
+        fields['current'] = data.get('current')
+    if 'position' in data:
+        try:
+            fields['position'] = max(0.0, float(data.get('position') or 0))
+        except (TypeError, ValueError):
+            pass
+    if 'volume' in data:
+        try:
+            fields['volume'] = min(1.0, max(0.0, float(data.get('volume'))))
+        except (TypeError, ValueError):
+            pass
+    LIB.set_state(**fields)
+    return jsonify({'ok': True})
 
 
 @app.route('/api/download', methods=['POST'])

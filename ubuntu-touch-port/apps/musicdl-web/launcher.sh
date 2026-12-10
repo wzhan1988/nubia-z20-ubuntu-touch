@@ -24,7 +24,8 @@ PYEOF
 # 提供旧代码，所以用 "launcher.sh + app.py 的 mtime" 做指纹，变了就重启后端。
 STAMP_FILE="$CACHE/server.stamp"
 PID_FILE="$CACHE/server.pid"
-STAMP=$(ls -l --time-style=+%s "$APPROOT/launcher.sh" "$APPROOT/server/app.py" 2>/dev/null \
+STAMP=$(ls -l --time-style=+%s "$APPROOT/launcher.sh" "$APPROOT/server/app.py" \
+        "$APPROOT/server/library.py" 2>/dev/null \
         | awk '{print $6}' | tr '\n' '-')
 OLD_STAMP=$(cat "$STAMP_FILE" 2>/dev/null || echo "")
 
@@ -63,8 +64,10 @@ export QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-dev-shm-usage --autopl
 export QTWEBENGINE_LOCALES_PATH=/usr/share/qt5/translations/qtwebengine_locales
 export QML2_IMPORT_PATH="/usr/lib/aarch64-linux-gnu/qt5/qml:$QML2_IMPORT_PATH"
 
-# 调试用：MUSICDL_DEBUG=1 时开放 DevTools 端口（仅 127.0.0.1）
-if [ "$MUSICDL_DEBUG" = "1" ]; then
+# 调试用：MUSICDL_DEBUG=1，或存在 ~/.cache/musicdl-web/debug 标记文件时，
+# 开放 DevTools 端口（仅 127.0.0.1）。lomiri-app-launch 传不进环境变量，
+# 所以留一个标记文件当开关：touch ~/.cache/musicdl-web/debug 后重开应用即可。
+if [ "$MUSICDL_DEBUG" = "1" ] || [ -f "$CACHE/debug" ]; then
     export QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9222
 fi
 
