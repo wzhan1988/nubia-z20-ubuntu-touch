@@ -365,12 +365,18 @@ requests.packages.urllib3.disable_warnings()
 
 @app.route('/')
 def index():
-    return send_from_directory(STATIC_DIR, 'index.html')
+    resp = send_from_directory(STATIC_DIR, 'index.html')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
 
 
 @app.route('/static/<path:fname>')
 def static_files(fname):
-    return send_from_directory(STATIC_DIR, fname)
+    resp = send_from_directory(STATIC_DIR, fname)
+    # QtWebEngine 5.15 会按启发式规则长期缓存静态文件且不重新校验，
+    # 改 CSS/JS 后不生效；no-cache 强制每次带 ETag 重新验证（304 很便宜）。
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
 
 
 @app.route('/api/sources')

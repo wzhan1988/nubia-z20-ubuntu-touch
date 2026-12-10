@@ -32,10 +32,8 @@ html, body {
 /* FLUX 式背景光斑 */
 body {
   background-color: var(--ink);
-  /* 第一条：顶部 34px 深色，专门给 Lomiri 状态栏做底（白字图标才看得清）；
-     后面两条仍是浅色主题的冷色光斑。random 在前、linear 在最后 = linear 覆盖在最上层。 */
+  /* 只保留浅色光斑：状态栏位置就是页面背景本身，不加任何色带 */
   background-image:
-    linear-gradient(180deg, #0f1a26 0, #0f1a26 34px, rgba(15, 26, 38, 0) 34px),
     radial-gradient(520px 420px at 6% -8%, rgba(58, 168, 236, .20), transparent 62%),
     radial-gradient(560px 460px at 104% 108%, rgba(63, 208, 166, .18), transparent 62%);
   background-attachment: fixed;
