@@ -48,7 +48,7 @@ body {
 /* ---------------- 手机竖屏 ---------------- */
 @media (max-width: 620px) {
   /* 播放条：封面 44 + 控制 44 + 进度 18 + 内边距，留够高度否则进度条被裁 */
-  :root { --player-h: 148px; }
+  :root { --player-h: 176px; }
 
   body {
     grid-template-rows: auto auto 1fr var(--player-h);
@@ -65,25 +65,25 @@ body {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
-    padding: 10px 12px 6px;
+    padding: 12px 14px 8px;
   }
   .brand { gap: 10px; }
-  .brand-mark { height: 22px; width: 26px; }
-  .brand-text h1 { font-size: 18px; }
+  .brand-mark { height: 26px; width: 30px; }
+  .brand-text h1 { font-size: 21px; }
   .brand-text p { display: none; }
 
   .search {
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 2px 4px 2px 12px;
+    padding: 2px 4px 2px 14px;
     border-radius: 12px;
   }
-  .search input { font-size: 15px; padding: 9px 0; }
-  .search button { padding: 10px 18px; border-radius: 10px; font-size: 14px; }
+  .search input { font-size: 17px; padding: 11px 0; }
+  .search button { padding: 12px 20px; border-radius: 11px; font-size: 16px; }
 
   /* 音乐源：横向滑动 */
-  .sourcebar { padding: 2px 12px 8px; gap: 8px; }
+  .sourcebar { padding: 4px 14px 10px; gap: 10px; }
   .sourcebar-label { display: none; }
   .chips {
     flex-wrap: nowrap;
@@ -92,30 +92,30 @@ body {
     padding-bottom: 2px;
     -webkit-overflow-scrolling: touch;
   }
-  .chip { flex-shrink: 0; padding: 7px 14px; font-size: 12.5px; }
-  .sourcebar-hint { margin-left: 0; flex-shrink: 0; font-size: 11px; }
+  .chip { flex-shrink: 0; padding: 9px 16px; font-size: 14.5px; }
+  .sourcebar-hint { margin-left: 0; flex-shrink: 0; font-size: 12.5px; }
 
   /* 结果列表：封面 + 标题/艺人 + 操作 */
-  .results-wrap { padding: 0 8px 6px; }
+  .results-wrap { padding: 0 10px 8px; }
   .results-head { display: none; }
   .results { gap: 0; }
 
   .row {
-    grid-template-columns: 52px 1fr auto;
-    gap: 12px;
-    height: 66px;
-    padding: 0 8px;
+    grid-template-columns: 62px 1fr auto;
+    gap: 13px;
+    height: 76px;
+    padding: 0 10px;
     border-radius: 10px;
   }
   .row:hover { background: none; }
   .r-album, .r-dur, .r-size, .r-src { display: none; }
-  .r-cover { width: 48px; height: 48px; border-radius: 10px; }
-  .r-title .name { font-size: 15.5px; }
-  .r-title .artist { font-size: 12.5px; }
+  .r-cover { width: 56px; height: 56px; border-radius: 12px; }
+  .r-title .name { font-size: 18px; }
+  .r-title .artist { font-size: 14.5px; }
 
   .r-act { opacity: 1; gap: 6px; }
   .r-act button {
-    width: 40px; height: 40px; border-radius: 50%;
+    width: 46px; height: 46px; border-radius: 50%;
     background: #fff;
     border: 1px solid var(--line);
     color: var(--muted);
@@ -125,7 +125,8 @@ body {
   .r-act button:hover { background: #fff; border-color: var(--amber); }
 
   .placeholder { padding: 6vh 20px; }
-  .placeholder h2 { font-size: 17px; }
+  .placeholder h2 { font-size: 20px; }
+  .placeholder p { font-size: 15.5px; max-width: 460px; }
 
   /* 播放条：元信息 → 控制 → 进度 */
   .player {
@@ -136,7 +137,7 @@ body {
     align-items: stretch;
     justify-content: center;
     gap: 6px;
-    padding: 10px 16px 14px;
+    padding: 12px 16px 16px;
     border-radius: 14px 14px 0 0;
   }
   .player .np-meta,
@@ -145,18 +146,18 @@ body {
   .player .np-text { flex: 1 1 auto; min-width: 0; }
   .player .np-lyric-btn { flex-shrink: 0; }
   .np-meta { order: 1; gap: 11px; }
-  .np-cover { width: 44px; height: 44px; border-radius: 8px; }
-  .np-title { font-size: 14.5px; }
-  .np-artist { font-size: 12px; margin-top: 2px; }
-  .np-lyric-btn { width: 30px; height: 30px; font-size: 12px; }
+  .np-cover { width: 50px; height: 50px; border-radius: 10px; }
+  .np-title { font-size: 16.5px; }
+  .np-artist { font-size: 13.5px; margin-top: 3px; }
+  .np-lyric-btn { width: 36px; height: 36px; font-size: 13.5px; }
 
   .np-center { order: 2; gap: 2px; margin-top: -2px; }
   .transport { gap: 26px; }
-  .t-btn { width: 36px; height: 36px; }
-  .t-btn.play { width: 44px; height: 44px; }
+  .t-btn { width: 44px; height: 44px; }
+  .t-btn.play { width: 54px; height: 54px; }
   .seek { gap: 8px; }
-  .seek-track { height: 4px; }
-  .time { font-size: 10.5px; }
+  .seek-track { height: 5px; }
+  .time { font-size: 12px; }
 
   .np-right { display: none; }
 
@@ -198,3 +199,11 @@ body {
   border-color: rgba(47, 159, 224, .55);
   box-shadow: 0 0 0 4px rgba(47, 159, 224, .12);
 }
+
+/* ---------------- 图标随字号一起放大 ---------------- */
+.search-icon { width: 22px; height: 22px; }
+.r-act button svg { width: 21px; height: 21px; }
+.t-btn svg { width: 23px; height: 23px; }
+.t-btn.play svg { width: 27px; height: 27px; }
+.seek-knob { width: 15px; height: 15px; }
+.chip .dot { width: 7px; height: 7px; }
