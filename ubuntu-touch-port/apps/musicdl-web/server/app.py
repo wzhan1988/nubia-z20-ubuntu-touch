@@ -20,6 +20,7 @@ import json
 import queue
 import threading
 import requests
+from pathlib import Path
 from flask import (Flask, request, Response, jsonify, send_from_directory,
                    send_file, stream_with_context)
 
@@ -465,6 +466,49 @@ def _image_mime(head):
     return 'image/jpeg'
 
 
+def _resolve_audio(token):
+    '''token -> (url, headers, cookies, ext)，找不到返回 None。'''
+    entry = REGISTRY.get(token)
+    if entry:
+        song = entry['song_info']
+        return (getattr(song, 'download_url', None),
+                dict(entry['headers']), entry['cookies'],
+                (str(song.ext) or 'mp3').lstrip('.').lower())
+    saved = LIB.get(token)
+    if saved:
+        return (saved.get('url'), dict(saved.get('headers') or {}), {},
+                (saved.get('ext') or 'mp3').lstrip('.').lower())
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 播放准备：给守护进程一个可直接播放的地址
+#   本地已下载 -> file://
+#   否则       -> 上游 http(s) + 需要的请求头，由守护进程自己拉流
+#   不在这里做缓存：实测 10MB 要下 40~60s，用户点歌等不起；而且守护进程本来就
+#   不会被挂起，它自己边拉边播既即时又能后台续播。
+# ---------------------------------------------------------------------------
+@app.route('/api/prepare/<token>')
+def api_prepare(token):
+    local = LIB.local_path(token)
+    if local:
+        return jsonify({'state': 'ok', 'uri': Path(local).as_uri(), 'local': True})
+
+    src = _resolve_audio(token)
+    if not src:
+        return jsonify({'state': 'error', 'message': '曲目已过期，请重新搜索'}), 404
+    url, headers, _cookies, ext = src
+    if not isinstance(url, str) or not url.startswith('http'):
+        return jsonify({'state': 'error', 'message': '该曲目没有可用的音频地址'}), 404
+
+    # 只透传字符串头，cookie 不走（musicdl 这些源目前都用 UA 就够）
+    keep = {k: str(v) for k, v in (headers or {}).items()
+            if isinstance(k, str) and isinstance(v, (str, int))
+            and k.lower() in ('user-agent', 'referer', 'origin', 'cookie')}
+    return jsonify({'state': 'ok', 'uri': url, 'headers': keep,
+                    'remote': True, 'ext': ext})
+
+
 @app.route('/api/stream/<token>')
 def api_stream(token):
     '''Proxy the upstream audio with Range support so <audio> can seek.
@@ -475,22 +519,10 @@ def api_stream(token):
         resp.headers['Cache-Control'] = 'no-cache'
         return resp
 
-    entry = REGISTRY.get(token)
-    if entry:
-        song = entry['song_info']
-        url = getattr(song, 'download_url', None)
-        upstream_headers = dict(entry['headers'])
-        cookies = entry['cookies']
-        ext = (str(song.ext) or 'mp3').lstrip('.').lower()
-    else:
-        saved = LIB.get(token)
-        if not saved:
-            return 'expired', 404
-        url = saved.get('url')
-        upstream_headers = dict(saved.get('headers') or {})
-        cookies = {}
-        ext = (saved.get('ext') or 'mp3').lstrip('.').lower()
-
+    src = _resolve_audio(token)
+    if not src:
+        return 'expired', 404
+    url, upstream_headers, cookies, ext = src
     if not isinstance(url, str) or not url.startswith('http'):
         return 'no audio url', 404
 

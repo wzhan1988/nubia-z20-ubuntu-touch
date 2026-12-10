@@ -58,6 +58,11 @@ fi
 
 echo "$STAMP" >"$STAMP_FILE"
 
+# 播放守护进程（systemd user service，不在应用 cgroup 里）：
+# 应用退后台会被 SIGSTOP，只有它还能继续出声。没跑就顺手拉一下；
+# click 应用里调 systemctl 可能被 AppArmor 拒，失败也不影响启动。
+systemctl --user start musicdl-player.service >/dev/null 2>&1 || true
+
 # QtWebEngine 在 rootless/hybris 环境下的必要开关
 export QTWEBENGINE_DISABLE_SANDBOX=1
 export QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-dev-shm-usage --autoplay-policy=no-user-gesture-required"

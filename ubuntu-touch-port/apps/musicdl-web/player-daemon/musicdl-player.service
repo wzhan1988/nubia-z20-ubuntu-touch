@@ -1,0 +1,18 @@
+[Unit]
+Description=musicdl 播放守护进程（脱离应用 cgroup，应用被挂起后继续播）
+After=user@%U.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/musicdl/player/musicdl-player.py
+Restart=always
+RestartSec=3
+# GStreamer 的 GIR typelib 单独放在这里（系统里没有 gir1.2-gstreamer-1.0，
+# UBports 的 apt 源是 403、装不了包，只能把 typelib 单独放一个目录）
+Environment=GI_TYPELIB_PATH=/opt/musicdl/girepository
+# 本机 hybris 的已知问题：不设这个，libhybris 的 linker 会报 static TLS 失败
+Environment=GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096
+Environment=MUSICDL_PLAYER_PORT=8810
+
+[Install]
+WantedBy=default.target

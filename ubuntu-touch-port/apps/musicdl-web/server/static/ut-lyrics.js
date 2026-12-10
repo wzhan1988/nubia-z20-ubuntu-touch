@@ -11,6 +11,10 @@
   var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
 
+  // 真机上 app.js 已把播放出口换成守护进程代理；这里每次现取，
+  // 避免拿到已经被替换掉的旧 <audio>。
+  function A() { return window.__audio || document.getElementById('audio'); }
+
   var panel = document.getElementById('lyricsPanel');
   var head = panel && panel.querySelector('.lyrics-head');
   var scroll = document.getElementById('lyricsScroll');
@@ -71,7 +75,7 @@
   }
 
   function syncTime() {
-    var a = window.audio;
+    var a = A();
     if (!a) return;
     var d = a.duration || 0;
     var c = a.currentTime || 0;
@@ -86,18 +90,18 @@
     elPlay.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
   }
 
-  if (window.audio) {
+  if (A()) {
     ['timeupdate', 'loadedmetadata', 'durationchange', 'seeked'].forEach(function (ev) {
-      window.audio.addEventListener(ev, function () {
+      A().addEventListener(ev, function () {
         if (panel.classList.contains('open')) syncTime();
       });
     });
-    window.audio.addEventListener('play', function () { syncPlaying(true); });
-    window.audio.addEventListener('pause', function () { syncPlaying(false); });
+    A().addEventListener('play', function () { syncPlaying(true); });
+    A().addEventListener('pause', function () { syncPlaying(false); });
   }
 
   elPlay.onclick = function () {
-    var a = window.audio;
+    var a = A();
     if (!a) return;
     if (!a.src) {
       // 尚未选曲：借用 app.js 的队列播放第一首
@@ -111,7 +115,7 @@
   (function () {
     var dragging = false;
     function seekTo(clientX) {
-      var a = window.audio;
+      var a = A();
       if (!a || !a.duration) return;
       var rect = elSeek.getBoundingClientRect();
       var ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
@@ -170,11 +174,11 @@
     if (open) {
       syncSong();
       syncTime();
-      syncPlaying(!!(window.audio && !window.audio.paused));
+      syncPlaying(!!(A() && !A().paused));
       // app.js 的 syncLyric 只在 timeupdate 里跑，暂停/刚打开时不会更新高亮，
       // 这里主动同步一次（syncLyric 是 app.js 的顶层函数，挂在 window 上）
       try {
-        if (typeof syncLyric === 'function' && window.audio) syncLyric(window.audio.currentTime || 0);
+        if (typeof syncLyric === 'function' && A()) syncLyric(A().currentTime || 0);
       } catch (e) { /* 忽略 */ }
       // 面板刚打开时 app.js 不会重算滚动位置，这里补一次，让当前行居中
       fitPadding();

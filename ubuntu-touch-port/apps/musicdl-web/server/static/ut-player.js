@@ -49,7 +49,8 @@
   var canvas = $n('.utnp-viz');
   var ctx2d = canvas.getContext('2d');
 
-  var audioEl = document.getElementById('audio');
+  // 真机上 app.js 会把播放出口换成守护进程代理，优先用它
+  var audioEl = window.__audio || document.getElementById('audio');
   var raf = null;
   var labelToken = null;
 

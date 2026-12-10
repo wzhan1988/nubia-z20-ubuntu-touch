@@ -1,0 +1,158 @@
+/* ------------------------------------------------------------------
+   播放出口代理
+   ------------------------------------------------------------------
+   在 Ubuntu Touch 上，应用退到后台时整组进程会被 SIGSTOP，网页里的 <audio>
+   必然断声。所以真机上把播放交给一个独立的守护进程（127.0.0.1:8810，
+   systemd user service，不在应用 cgroup 里），这里用 <audio> 的同一套 API
+   把它包起来，app.js / ut-player.js / ut-lyrics.js 都不用改调用方式。
+
+   桌面浏览器（无 QtWebEngine）或守护进程没起来时，返回 null，
+   调用方继续用原生的 <audio>，行为不变。
+   ------------------------------------------------------------------ */
+(function () {
+  'use strict';
+  if (window.__audioBridge) return;
+  window.__audioBridge = true;
+
+  var BASE = 'http://127.0.0.1:8810';
+  var IN_QT = /QtWebEngine|QtWebKit/i.test(navigator.userAgent);
+  var POLL_MS = 300;
+
+  function call(path, body) {
+    var opt = body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body) }
+      : { method: 'GET' };
+    return fetch(BASE + path, opt).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function RemotePlayer() {
+    this._uri = '';
+    this._pos = 0;
+    this._dur = 0;
+    this._state = 'stopped';
+    this._vol = 0.75;
+    this._meta = false;
+    this._ended = 0;
+    this._listeners = {};
+    this._timer = null;
+    this._fails = 0;
+    this._poll();
+  }
+
+  RemotePlayer.prototype.addEventListener = function (type, fn) {
+    (this._listeners[type] = this._listeners[type] || []).push(fn);
+  };
+  RemotePlayer.prototype.removeEventListener = function (type, fn) {
+    var arr = this._listeners[type];
+    if (!arr) return;
+    this._listeners[type] = arr.filter(function (f) { return f !== fn; });
+  };
+  RemotePlayer.prototype._emit = function (type) {
+    var arr = this._listeners[type];
+    if (!arr) return;
+    arr.slice().forEach(function (fn) {
+      try { fn({ type: type, target: this }); } catch (e) { /* 忽略 */ }
+    });
+  };
+
+  Object.defineProperty(RemotePlayer.prototype, 'src', {
+    get: function () { return this._uri; },
+    set: function (v) {
+      this._uri = v || '';
+      this._meta = false;
+      this._dur = 0;
+      this._pos = 0;          // 换曲必须归零，否则新歌会从上一次的进度起播
+      this._startAt = 0;
+    }
+  });
+  Object.defineProperty(RemotePlayer.prototype, 'paused', {
+    get: function () { return this._state !== 'playing'; }
+  });
+  Object.defineProperty(RemotePlayer.prototype, 'duration', {
+    get: function () { return this._dur || NaN; }
+  });
+  Object.defineProperty(RemotePlayer.prototype, 'currentTime', {
+    get: function () { return this._pos; },
+    set: function (v) {
+      var pos = Math.max(0, Number(v) || 0);
+      this._pos = pos;
+      call('/seek', { position: pos }).then(this._emit.bind(this, 'seeked'))
+        .catch(function () {});
+    }
+  });
+  Object.defineProperty(RemotePlayer.prototype, 'volume', {
+    get: function () { return this._vol; },
+    set: function (v) {
+      this._vol = Math.min(1, Math.max(0, Number(v) || 0));
+      call('/volume', { value: this._vol }).catch(function () {});
+    }
+  });
+
+  RemotePlayer.prototype.play = function () {
+    var self = this;
+    if (!this._uri) return Promise.reject(new Error('没有音频地址'));
+    var start = this._startAt || 0;
+    this._startAt = 0;
+    this._pos = start;
+    return call('/play', { uri: this._uri, position: start,
+                           headers: this._headers || {} })
+      .then(function () {
+        self._state = 'playing';
+        self._emit('play');
+        return true;
+      });
+  };
+  RemotePlayer.prototype.pause = function () {
+    this._state = 'paused';
+    call('/pause').catch(function () {});
+  };
+
+  RemotePlayer.prototype._poll = function () {
+    var self = this;
+    if (this._timer) return;
+    this._timer = setInterval(function () {
+      call('/status').then(function (s) {
+        self._fails = 0;
+        var prev = self._state;
+        self._pos = Number(s.position) || 0;
+        self._dur = Number(s.duration) || 0;
+        self._state = s.state || 'stopped';
+        if (typeof s.volume === 'number') self._vol = s.volume;
+
+        if (self._dur > 0 && !self._meta) {
+          self._meta = true;
+          self._emit('loadedmetadata');
+          self._emit('durationchange');
+        }
+        if (prev !== self._state) {
+          if (self._state === 'playing') self._emit('play');
+          else if (self._state === 'paused') self._emit('pause');
+          else self._emit('pause');
+        }
+        if (s.ended && s.ended !== self._ended) {
+          self._ended = s.ended;
+          self._emit('ended');
+        }
+        if (self._state === 'playing') self._emit('timeupdate');
+      }).catch(function () {
+        self._fails += 1;
+        // 守护进程没起来时不要每 300ms 刷一次日志/请求
+        if (self._fails > 8 && self._timer) {
+          clearInterval(self._timer);
+          self._timer = null;
+          setTimeout(function () { self._poll.call(self); }, 5000);
+        }
+      });
+    }, POLL_MS);
+  };
+
+  window.createPlayer = function () {
+    return IN_QT ? new RemotePlayer() : null;
+  };
+})();

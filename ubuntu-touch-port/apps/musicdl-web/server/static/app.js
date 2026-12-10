@@ -4,7 +4,11 @@
 /* state + refs                                                        */
 /* ------------------------------------------------------------------ */
 const $ = (s) => document.querySelector(s);
-const audio = $('#audio');
+// 真机上播放走独立守护进程（见 audio-bridge.js）：应用退后台会被 SIGSTOP，
+// 只有守护进程能继续出声。桌面浏览器里 createPlayer() 返回 null，用原生 <audio>。
+const audio = (window.createPlayer && window.createPlayer()) || $('#audio');
+const REMOTE_PLAYER = audio !== $('#audio');
+window.__audio = audio;
 const tracks = new Map();          // id -> track payload
 let queue = [];                    // 播放顺序 = 播放列表 id 顺序
 let currentToken = null;
@@ -253,17 +257,23 @@ function markRows() {
 let audioCtx = null, analyser = null, srcNode = null, vizData = null, vizRAF = null;
 
 function ensureAudioGraph() {
-  if (audioCtx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  audioCtx = new AC();
-  srcNode = audioCtx.createMediaElementSource(audio);
-  analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 128;
-  analyser.smoothingTimeConstant = 0.8;
-  srcNode.connect(analyser);
-  analyser.connect(audioCtx.destination);
-  vizData = new Uint8Array(analyser.frequencyBinCount);
-  drawViz();
+  // 频谱要 Web Audio 接 <audio> 的 MediaElementSource；守护进程代理不是
+  // HTMLMediaElement，接不上就直接放弃（Suru 主题本来也把频谱隐藏了）。
+  if (audioCtx || REMOTE_PLAYER) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    srcNode = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.8;
+    srcNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    vizData = new Uint8Array(analyser.frequencyBinCount);
+    drawViz();
+  } catch (e) {
+    audioCtx = null; analyser = null;
+  }
 }
 
 function setNowPlaying(t) {
@@ -283,32 +293,60 @@ function setNowPlaying(t) {
   if (window.__utLib && window.__utLib.render) window.__utLib.render();
 }
 
-function loadAudio(id, autoplay, seek) {
-  audio.src = `/api/stream/${id}`;
-  if (seek > 0.5) {
-    const onMeta = () => { try { audio.currentTime = seek; } catch (e) { /* 忽略 */ } };
-    audio.addEventListener('loadedmetadata', onMeta, { once: true });
-  }
-  if (autoplay) {
-    audio.play().catch(() => toast('无法播放该曲目，链接可能已过期'));
-  }
+/* ------------------------------------------------------------------ */
+/* 播放：真机要先把远端曲目落成本地文件，再交给守护进程                    */
+/* ------------------------------------------------------------------ */
+let playSeq = 0;
+
+async function prepareUri(token) {
+  const r = await fetch(`/api/prepare/${encodeURIComponent(token)}`).then(res => res.json());
+  if (r.state !== 'ok') throw new Error(r.message || '音频地址不可用');
+  return r;
 }
 
-function play(token) {
+async function play(token, opts) {
   const t = tracks.get(token);
   if (!t) return;
-  ensureAudioGraph();
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  const seq = ++playSeq;
+  const seek = (opts && opts.seek) || 0;
 
   currentToken = token;
   resume = null;
-  loadAudio(token, true, 0);
   setNowPlaying(t);
   syncPlayIcon(true);
   loadLyrics(token);
 
   // 点开就唱的歌，自动进播放列表（这是「搜索后播放」的默认行为）
   if (!plIds.has(token)) addToPlaylist(token, false);
+
+  // 切歌先把上一首停掉：否则「准备好新地址」这段时间里，旧歌还在响，
+  // 标题却已经换成了新歌，用户会以为点错了。
+  try { audio.pause(); } catch (e) { /* 忽略 */ }
+
+  if (!REMOTE_PLAYER) {
+    audio.src = `/api/stream/${token}`;
+    if (seek > 0.5) {
+      audio.addEventListener('loadedmetadata', function once() {
+        audio.removeEventListener('loadedmetadata', once);
+        try { audio.currentTime = seek; } catch (e) { /* 忽略 */ }
+      });
+    }
+    audio.play().catch(() => toast('无法播放该曲目，链接可能已过期'));
+    return;
+  }
+
+  try {
+    const r = await prepareUri(token);
+    if (seq !== playSeq) return;           // 用户已经点了别的歌
+    audio.src = r.uri;
+    audio._headers = r.headers || null;    // 代理专用：远端流要带 UA/Referer
+    audio._startAt = seek;                 // 代理专用：第一次 play 的起播位置
+    await audio.play();
+  } catch (err) {
+    if (err && err.message === 'cancelled') return;
+    syncPlayIcon(false);
+    toast('无法播放：' + ((err && err.message) || '守护进程未启动'));
+  }
 }
 
 function step(dir) {
@@ -330,8 +368,7 @@ $('#playBtn').onclick = () => {
   if (!audio.src) {                       // 冷启动恢复态：还没挂音频
     const t = tracks.get(currentToken);
     if (t) setNowPlaying(t);              // 去掉「· 继续播放 0:11」这类临时后缀
-    loadAudio(currentToken, true, resume ? resume.position : 0);
-    resume = null;
+    play(currentToken, { seek: resume ? resume.position : 0 });
     return;
   }
   if (audio.paused) {
