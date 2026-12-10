@@ -21,13 +21,16 @@ MainView {
         anchors.fill: parent
         header: null
 
+        // Lomiri 的 Page 即使 header 为 null，也会给状态栏预留约 32dp，
+        // 与网页自己的 padding 叠加就变成顶上的一大块空白。
+        // 用负的 topMargin 把网页整体上提，让网页从屏幕最顶端开始，
+        // 状态栏高度改由网页 CSS（body padding-top + 顶部深色带）处理。
         WebEngineView {
             id: webview
-            anchors.fill: parent
+            anchors { fill: parent; topMargin: -units.gu(4) }
             url: root.backendUrl
             zoomFactor: 2.0
-            // 与 Suru 深色外壳一致：状态栏背后也是深色，避免出现浅色白带
-    backgroundColor: "#0f1a26"
+            backgroundColor: "#0f1a26"
 
             settings.javascriptEnabled: true
             settings.localStorageEnabled: true
