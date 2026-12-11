@@ -20,6 +20,10 @@
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:app_icon",
         "startWindowBackground": "$color:start_window_background",
+        // 声明数据传输后台模式，长时任务校验（9800005）需要
+        "backgroundModes": [
+          "dataTransfer"
+        ],
         "exported": true,
         "skills": [
           {
@@ -39,6 +43,10 @@
       },
       {
         "name": "ohos.permission.GET_NETWORK_INFO"
+      },
+      {
+        // 切到后台后继续收发（长时任务 DATA_TRANSFER），否则 socket 会被冻结
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
       }
     ]
   }
