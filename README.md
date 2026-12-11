@@ -35,12 +35,12 @@
 | OTA / 官方 Installer | ❌ | 非目标 |
 | 副屏作为独立桌面 | ❌ | 仅做正/背屏切换，不做双桌面 |
 
-完整功能矩阵与逐日排障过程见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) 和 [docs/](docs/)。
+完整功能矩阵与技术细节见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。
 
 ## 截图
 
 仓库不随附真机截图（截图可能包含局域网 IP、设备名与配对码等个人信息）。
-功能状态以上表与 `docs/` 中的验收记录为准，可自行构建后截图。
+功能状态以上表为准，可自行构建后截图。
 
 ---
 
@@ -51,12 +51,9 @@
 ├── README.md                     # 本文件
 ├── LICENSE                       # 原创代码许可证（MIT）
 ├── NOTICE                        # 第三方组件与许可证摘要
-├── docs/IMPLEMENTATION.md                     # 移植唯一事实来源：硬性约束、已确认事实、死路清单、红线
-├── docs/                       # 按日期的执行与排障日志（2026-12-03 ~ 12-11）
 ├── docs/
 │   ├── IMPLEMENTATION.md         # 完整实现过程（按技术链路拆分）
 │   └── SOURCES.md                # 上游来源、版本、许可证、资料来源
-├── .screenshots/                 # 真机验收截图
 └── ubuntu-touch-port/
     ├── deviceinfo-nx627j         # UBports standalone-kernel 设备配置
     ├── ut-build-2404.yaml        # Lima 构建虚拟机定义（Ubuntu 24.04）
@@ -83,14 +80,12 @@
 | --- | --- |
 | [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | 从取证、内核、启动链到显示/音频/电话/指纹/应用的完整实现过程 |
 | [docs/SOURCES.md](docs/SOURCES.md) | 上游项目、版本、许可证、固件与数据来源、合规说明 |
-| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | 项目唯一事实来源：硬性约束、已确认硬件事实、死路清单、已冻结功能红线 |
-| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | 构建环境、内核配置、构建命令、EDL 备份与刷写流程 |
 | [ubuntu-touch-port/BOOT-CHAIN.md](ubuntu-touch-port/BOOT-CHAIN.md) | SM8150 启动链取证、ramdisk/system-as-root 结论 |
 | [ubuntu-touch-port/qtmir-build-plan.md](ubuntu-touch-port/qtmir-build-plan.md) | qtmir 显示配置补丁的三次尝试与回滚 |
 
 ## 复现概览
 
-> 详细命令、参数与坑见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) 与 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。
+> 详细命令、参数与坑见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。
 
 ### 1. 准备构建环境
 

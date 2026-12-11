@@ -47,7 +47,7 @@ for m in ("SELINUX", "SMACK", "TOMOYO", "DAC", "YAMA"):
     out.append("# CONFIG_DEFAULT_SECURITY_%s is not set" % m)
 
 # 关闭以下 CONFIG（改 not set）：
-#  - SPECTRA_CAMERA：UT 下相机本就不可用（docs/IMPLEMENTATION.md 已列为接受的不完美），
+#  - SPECTRA_CAMERA：UT 下相机本就不可用（已知限制），
 #    其 OIS 驱动 OisInter.c 用浮点，与内核 -mgeneral-regs-only 冲突。
 #  - NETFILTER_XT_TARGET_DSCP / MATCH_DSCP：halium check 强制开启，但官方树
 #    Makefile 引用 xt_DSCP.o 而实际文件是 xt_dscp.c（大小写不一致），

@@ -9,7 +9,7 @@ v8（patch-ramdisk-nxlog.py）已经把 init 各阶段与完整 dmesg 每 2 秒�
           （原脚本带 `-e`，udevd 起不来会在打点前直接中止 => 用 `|| nxmark` 捕获）
   M7/M8   halium：$_syspart 与 file_layout 取值、system 分区挂载返回码
   回退    datapart / systempart 的 by-partlabel 链接不存在时，退回本机实测设备名
-          userdata=/dev/block/sda13、system=/dev/block/sda8（docs/IMPLEMENTATION.md §2）
+          userdata=/dev/block/sda13、system=/dev/block/sda8（实测）
   PANIC   halium_panic 的原因写进日志（原版只进 kmsg 后 sleep 永久静默）
   B1/S13  init-bottom /dev 搬迁结果；真实根上找不到 init
   收尾    exec run-init 之前 kill 日志循环（内核侧 M9 每分钟快照接管之后的 kmsg）

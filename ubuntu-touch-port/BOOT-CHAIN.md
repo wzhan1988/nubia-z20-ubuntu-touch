@@ -1,6 +1,6 @@
 # NX627J 启动链完整分析（2026-12-03 20:20）
 
-> **历史分析，不能作为当前实施依据。** 当前决策见 [`docs/IMPLEMENTATION.md` §7](../docs/IMPLEMENTATION.md)。boot header 不含 `skip_initramfs` 不能排除 ABL 在运行时追加；缺少 `systempart=` 影响直接挂静态 system 的路径，但不能证明早期 `/init` 已运行。原厂 ARM64 `Image` 的 `text_offset` 应从偏移 `0x08` 读取，实测为 `0x80000`，后文相关旧推断已作废。
+> **历史分析，不能作为当前实施依据。** 当前决策见 [`docs/IMPLEMENTATION.md`](../docs/IMPLEMENTATION.md)。boot header 不含 `skip_initramfs` 不能排除 ABL 在运行时追加；缺少 `systempart=` 影响直接挂静态 system 的路径，但不能证明早期 `/init` 已运行。原厂 ARM64 `Image` 的 `text_offset` 应从偏移 `0x08` 读取，实测为 `0x80000`，后文相关旧推断已作废。
 >
 > 本文基于只读取证 + Halium 官方文档，目的是**先把启动逻辑搞清，再谈刷写**。
 > 不刷任何分区。所有结论标注证据等级：实测 / 文档 / 推断。
@@ -26,7 +26,7 @@ PBL (ROM, 固化)
 → 内核按默认行为：**挂载 boot ramdisk 为 rootfs，执行其中的 `/init`**。
 → 这一点与 Halium 官方机制一致（docs.halium.org/Distribution.html：
 "fastboot starts the kernel and loads the initrd; initrd mounts ... and switch_root"）。
-→ **docs/IMPLEMENTATION.md §2.6「boot ramdisk 从不执行」的结论与内核默认行为 + Halium 官方机制冲突，
+→ **早期「boot ramdisk 从不执行」的结论与内核默认行为 + Halium 官方机制冲突，
    本轮重新标记为「存疑/大概率错误」**，不再作为决策依据（见 §5 瓦拆解）。
 
 ---
@@ -95,10 +95,10 @@ etc/fstab                   （空）
 
 ---
 
-## 5. docs/IMPLEMENTATION.md 认知反复横跳的瓦拆解（为什么之前一直错）
+## 5. 早期结论反复的原因拆解（为什么之前一直错）
 
 历史上「ramdisk 是否执行」被推翻 3 次：不执行(07:40) → 执行(18:25) → 不执行(20:10)。
-根因是**每次用的判据都不能唯一解释现象**（正好违反 §0.6 硬性约束）：
+根因是**每次用的判据都不能唯一解释现象**（违反唯一判据原则）：
 
 | 实验 | 现象 | 当时的结论 | 判据漏洞 |
 |---|---|---|---|

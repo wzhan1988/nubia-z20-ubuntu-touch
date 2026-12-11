@@ -61,9 +61,6 @@ ubuntu-touch-port/tools/edl-code/fastpwn.exe
 __pycache__/
 .DS_Store
 
-# 内部工作记忆（与 docs/IMPLEMENTATION.md / docs/ 重复）
-local-notes/
-
 # Python venv（工具链本地环境，不入库）
 ubuntu-touch-port/tools/edl-venv/
 

@@ -72,7 +72,7 @@
 - `ubuntu-touch-port/z20-device-scripts/` 下的 systemd 服务与设备脚本
   （`libz20-operator-name.so` 由其源码 `src/z20-operator-name.c` 编译）；
 - `ubuntu-touch-port/apps/` 与 `click-apps/` 下的应用代码（第三方依赖除外）；
-- `docs/`、`README.md`、`docs/IMPLEMENTATION.md`、`docs/` 等文档。
+- `docs/`、`README.md`、`NOTICE` 等文档。
 
 例外：`ubuntu-touch-port/patches/` 中针对 qtmir 的补丁及 `nubiascreenmode.*` 是 qtmir
 （GPL-3.0）的衍生作品，按 GPL-3.0 提供；`patches/` 中针对 Linux 内核的补丁按 GPL-2.0 提供。
@@ -109,4 +109,4 @@
 - Mir / qtmir 源码：<https://github.com/MirServer/mir>、<https://gitlab.com/ubports/development/core/qtmir>
 - Android boot image 头格式：<https://source.android.com/docs/core/architecture/partitions/boot-image-header>
 - 高通 EDL / Firehose 协议：bkerler/edl 源码与文档
-- 本项目取证记录：`docs/IMPLEMENTATION.md`、`docs/`、`ubuntu-touch-port/BOOT-CHAIN.md`
+- 本项目取证记录：`ubuntu-touch-port/BOOT-CHAIN.md`、`docs/IMPLEMENTATION.md`
