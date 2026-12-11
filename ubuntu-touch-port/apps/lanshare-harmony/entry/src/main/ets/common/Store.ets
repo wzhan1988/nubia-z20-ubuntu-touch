@@ -22,6 +22,13 @@ interface MsgJson {
   text?: string;
   file?: FileJson;
   peer?: PeerJson;
+  // 兼容扁平写法（本端 toJson 落盘用的就是扁平字段）
+  fname?: string;
+  fsize?: number;
+  fmime?: string;
+  fpath?: string;
+  peerId?: string;
+  peerName?: string;
   ts?: number;
   state?: string;
 }
@@ -157,14 +164,35 @@ export class Store {
     m.text = o.text ?? '';
     m.ts = o.ts ?? nowMs();
     m.state = o.state ?? 'ok';
-    if (o.file !== undefined) {
+    // 两种写法都可能存在：先取扁平字段，缺失再取嵌套结构
+    if (o.fname !== undefined) {
+      m.fname = o.fname;
+    } else if (o.file !== undefined) {
       m.fname = o.file.name ?? '';
+    }
+    if (o.fsize !== undefined) {
+      m.fsize = o.fsize;
+    } else if (o.file !== undefined) {
       m.fsize = o.file.size ?? 0;
+    }
+    if (o.fmime !== undefined) {
+      m.fmime = o.fmime;
+    } else if (o.file !== undefined) {
       m.fmime = o.file.mime ?? '';
+    }
+    if (o.fpath !== undefined) {
+      m.fpath = o.fpath;
+    } else if (o.file !== undefined) {
       m.fpath = o.file.path ?? '';
     }
-    if (o.peer !== undefined) {
+    if (o.peerId !== undefined) {
+      m.peerId = o.peerId;
+    } else if (o.peer !== undefined) {
       m.peerId = o.peer.id ?? '';
+    }
+    if (o.peerName !== undefined) {
+      m.peerName = o.peerName;
+    } else if (o.peer !== undefined) {
       m.peerName = o.peer.name ?? '';
     }
     return m;

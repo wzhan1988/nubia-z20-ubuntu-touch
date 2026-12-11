@@ -3,9 +3,10 @@
  * 设备列表 / 会话 / 设置 三页，风格与 Ubuntu Touch 端一致（Lomiri 紫 + 白卡片）。
  */
 import { common } from '@kit.AbilityKit';
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { image } from '@kit.ImageKit';
 import { Store } from '../common/Store';
 import { LanServer } from '../common/LanServer';
 import { pairPeer, sendFile, sendText, PairResult, SendResult } from '../common/PeerApi';
@@ -42,15 +43,31 @@ struct Index {
   @State myPinDraft: string = '';
   @State busy: boolean = false;
   @State tick: number = 0;
+  // 系统手势条实际高度（vp）：输入栏底部留白按它来算，写死会显得悬空
+  @State navInset: number = 0;
+  // 图片消息按原始宽高比排版（固定方形容器会让宽图上下留一圈灰边）
+  @State ratioTick: number = 0;
+  private ratios: Map<string, number> = new Map<string, number>();
+  private ratioPending: Set<string> = new Set<string>();
   private timer: number = -1;
   private scroller: Scroller = new Scroller();
   private lastMsgCount: number = 0;
+  // 用户上翻看历史时不要抢着滚到底
+  private stickBottom: boolean = true;
 
   aboutToAppear(): void {
     // 键盘弹出时压缩布局（而不是整体上移），否则顶栏会被推出屏幕
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     const ctx = getContext(this) as common.UIAbilityContext;
     Store.i.init(ctx.filesDir);
+
+    // 读真实手势条高度，让底部留白与系统保持一致（原先写死 30，视觉上明显悬空）
+    window.getLastWindow(ctx).then((w: window.Window) => {
+      const nav: window.AvoidArea = w.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      this.navInset = this.getUIContext().px2vp(nav.bottomRect.height);
+    }).catch(() => {
+      this.navInset = 0;
+    });
     this.nameDraft = Store.i.name;
     this.myPinDraft = Store.i.pin;
     LanServer.i.onChange = (): void => {
@@ -67,6 +84,18 @@ struct Index {
     if (this.timer >= 0) {
       clearInterval(this.timer);
     }
+  }
+
+  private autoScroll(): void {
+    if (!this.stickBottom) {
+      return;
+    }
+    setTimeout((): void => {
+      try {
+        this.scroller.scrollEdge(Edge.Bottom);
+      } catch (e) {
+      }
+    }, 60);
   }
 
   private sync(): void {
@@ -104,12 +133,8 @@ struct Index {
     this.me = Store.i.me();
     // 有新消息时贴到底部（用户上翻历史时不打扰：只在条数变化时滚动）
     if (curCount !== prevCount && this.page === 'chat') {
-      setTimeout((): void => {
-        try {
-          this.scroller.scrollEdge(Edge.Bottom);
-        } catch (e) {
-        }
-      }, 60);
+      this.stickBottom = true;
+      this.autoScroll();
     }
   }
 
@@ -123,6 +148,12 @@ struct Index {
   private go(p: string): void {
     this.prevPage = this.page;
     this.page = p;
+    if (p === 'chat') {
+      // 刚进会话必须落到最新一条（此时 onScrollIndex 还没跑，stickBottom 可能是 false）
+      this.stickBottom = true;
+      this.autoScroll();
+      setTimeout((): void => this.autoScroll(), 220);
+    }
   }
 
   private back(): void {
@@ -163,6 +194,54 @@ struct Index {
 
   private isImage(m: Msg): boolean {
     return m.kind === 'file' && m.fmime.indexOf('image/') === 0;
+  }
+
+  private ratioOf(m: Msg): number {
+    // 读 ratioTick 让 ArkUI 建立依赖，异步取到尺寸后触发重绘
+    const tick: number = this.ratioTick;
+    const key: string = m.mid.length > 0 ? m.mid : m.fpath;
+    const hit: number | undefined = this.ratios.get(key);
+    if (hit !== undefined) {
+      return hit;
+    }
+    if (!this.ratioPending.has(key) && tick >= 0) {
+      this.ratioPending.add(key);
+      try {
+        // createImageSource 对非法路径会返回 undefined，直接 .then 会崩（TypeError）
+        const src: image.ImageSource | undefined = image.createImageSource(m.fpath);
+        if (src === undefined) {
+          this.ratios.set(key, 1.6);
+        } else {
+          src.getImageInfo().then((info: image.ImageInfo) => {
+            if (info.size.width > 0 && info.size.height > 0) {
+              this.ratios.set(key, info.size.width / info.size.height);
+            } else {
+              this.ratios.set(key, 1.6);
+            }
+            this.ratioTick += 1;
+            this.autoScroll();
+          }).catch(() => {
+            this.ratios.set(key, 1.6);
+            this.ratioTick += 1;
+            this.autoScroll();
+          });
+        }
+      } catch (e) {
+        this.ratios.set(key, 1.6);
+      }
+    }
+    return 1.6;
+  }
+
+  private imgWidth(m: Msg): number {
+    const r: number = this.ratioOf(m);
+    const w: number = Math.min(200, 260 * r);
+    return r > 0 ? w : 200;
+  }
+
+  private imgHeight(m: Msg): number {
+    const r: number = this.ratioOf(m);
+    return r > 0 ? this.imgWidth(m) / r : 200;
   }
 
   private uriOf(path: string): string {
@@ -227,12 +306,14 @@ struct Index {
   header() {
     Row() {
       if (this.page !== 'devices') {
-        Text('‹')
-          .fontSize(30)
-          .fontColor(Color.White)
-          .width(40)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => this.back())
+        Stack() {
+          SymbolGlyph($r('sys.symbol.chevron_left'))
+            .fontSize(22)
+            .fontColor([Color.White])
+        }
+        .width(40)
+        .height(52)
+        .onClick((): void => this.back())
       } else {
         Blank().width(8)
       }
@@ -245,12 +326,14 @@ struct Index {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.page !== 'settings') {
-        Text('⚙')
-          .fontSize(20)
-          .fontColor(Color.White)
-          .width(40)
-          .textAlign(TextAlign.Center)
-          .onClick((): void => this.go('settings'))
+        Stack() {
+          SymbolGlyph($r('sys.symbol.gearshape'))
+            .fontSize(20)
+            .fontColor([Color.White])
+        }
+        .width(40)
+        .height(52)
+        .onClick((): void => this.go('settings'))
       } else {
         Blank().width(8)
       }
@@ -323,7 +406,10 @@ struct Index {
       Row({ space: 12 }) {
         Stack() {
           Circle({ width: 46, height: 46 }).fill(BRAND)
-          Text('📱').fontSize(22)
+          Text(this.me.name.length > 0 ? this.me.name.substring(0, 1) : '我')
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
         }
         Column({ space: 3 }) {
           Text(this.me.name.length > 0 ? this.me.name : '我的设备')
@@ -431,17 +517,40 @@ struct Index {
   @Builder
   chatView() {
     Column() {
-      List({ space: 10, scroller: this.scroller }) {
-        ForEach(this.chatMsgs(), (m: Msg): void => {
-          ListItem() {
-            this.bubble(m)
+      Stack() {
+        List({ space: 10, scroller: this.scroller }) {
+          ForEach(this.chatMsgs(), (m: Msg): void => {
+            ListItem() {
+              this.bubble(m)
+            }
+          }, (m: Msg): string => `${m.seq}_${m.state}`)
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 6 })
+        .scrollBar(BarState.Off)
+        .onScrollIndex((start: number, end: number): void => {
+          this.stickBottom = end >= this.chatMsgs().length - 1;
+        })
+
+        // 空会话占位，避免一整片空白
+        if (this.chatMsgs().length === 0) {
+          Column({ space: 8 }) {
+            SymbolGlyph($r('sys.symbol.message'))
+              .fontSize(44)
+              .fontColor(['#D8CFDB'])
+            Text('还没有消息')
+              .fontSize(15)
+              .fontColor(SUB)
+            Text('发条文字，或点左下角传个文件')
+              .fontSize(12)
+              .fontColor('#9E98A1')
           }
-        }, (m: Msg): string => `${m.seq}_${m.state}`)
+          .alignItems(HorizontalAlign.Center)
+        }
       }
       .layoutWeight(1)
       .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 6 })
-      .scrollBar(BarState.Off)
 
       this.composer()
     }
@@ -464,9 +573,10 @@ struct Index {
             .constraintSize({ maxWidth: '74%' })
             .copyOption(CopyOptions.LocalDevice)
         } else if (this.isImage(m)) {
+          // 不写死 190x190：容器按图片原始比例收缩，避免竖图/宽图四周留一圈灰底
           Image(this.uriOf(m.fpath))
-            .width(190)
-            .height(190)
+            .width(this.imgWidth(m))
+            .height(this.imgHeight(m))
             .objectFit(ImageFit.Contain)
             .borderRadius(14)
             .backgroundColor('#EEE9EF')
@@ -521,30 +631,46 @@ struct Index {
   @Builder
   composer() {
     Row({ space: 8 }) {
-      Text('🖼')
-        .fontSize(20)
-        .width(40)
-        .height(40)
-        .textAlign(TextAlign.Center)
-        .backgroundColor('#F4EEF5')
-        .borderRadius(20)
-        .onClick((): void => {
-          this.pickImage();
-        })
-      Text('📎')
-        .fontSize(20)
-        .width(40)
-        .height(40)
-        .textAlign(TextAlign.Center)
-        .backgroundColor('#F4EEF5')
-        .borderRadius(20)
-        .onClick((): void => {
-          this.pickDocument();
-        })
+      // 图片 / 附件 / 发送 一律用系统矢量符号，颜色统一品牌紫（emoji 是彩色位图，观感脏）
+      Stack() {
+        SymbolGlyph($r('sys.symbol.ohos_photo'))
+          .fontSize(21)
+          .fontColor([BRAND])
+      }
+      .width(40)
+      .height(40)
+      .backgroundColor('#F4EEF5')
+      .borderRadius(20)
+      .stateStyles({
+        normal: { .backgroundColor('#F4EEF5') },
+        pressed: { .backgroundColor('#E7DEEC') }
+      })
+      .onClick((): void => {
+        this.pickImage();
+      })
+
+      Stack() {
+        SymbolGlyph($r('sys.symbol.paperclip'))
+          .fontSize(21)
+          .fontColor([BRAND])
+      }
+      .width(40)
+      .height(40)
+      .backgroundColor('#F4EEF5')
+      .borderRadius(20)
+      .stateStyles({
+        normal: { .backgroundColor('#F4EEF5') },
+        pressed: { .backgroundColor('#E7DEEC') }
+      })
+      .onClick((): void => {
+        this.pickDocument();
+      })
+
       TextInput({ text: this.inputText, placeholder: '发消息…' })
         .layoutWeight(1)
         .height(40)
         .fontSize(15)
+        .placeholderColor(SUB)
         .backgroundColor('#F5F3F6')
         .borderRadius(20)
         .onChange((v: string): void => {
@@ -553,20 +679,23 @@ struct Index {
         .onSubmit((): void => {
           this.doSend();
         })
-      Text('➤')
-        .fontSize(18)
-        .fontColor(this.inputText.trim().length > 0 ? Color.White : '#B3ACB4')
-        .width(40)
-        .height(40)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(this.inputText.trim().length > 0 ? BRAND : '#E9E4EA')
-        .borderRadius(20)
-        .onClick((): void => {
-          this.doSend();
-        })
+
+      Stack() {
+        SymbolGlyph($r('sys.symbol.arrow_up'))
+          .fontSize(20)
+          .fontColor([this.inputText.trim().length > 0 ? Color.White : '#8E8790'])
+      }
+      .width(40)
+      .height(40)
+      .backgroundColor(this.inputText.trim().length > 0 ? BRAND : '#E9E4EA')
+      .borderRadius(20)
+      .onClick((): void => {
+        this.doSend();
+      })
     }
     .width('100%')
-    .padding({ left: 10, right: 10, top: 8, bottom: 30 })
+    // 底部留白跟系统手势条（8 + navInset），原来写死 30 会显得悬空
+    .padding({ left: 10, right: 10, top: 9, bottom: this.navInset > 0 ? Math.max(10, this.navInset - 16) : 10 })
     .backgroundColor(CARD)
     .border({ width: { top: 1 }, color: LINE })
   }
