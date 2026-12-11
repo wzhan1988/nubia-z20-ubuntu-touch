@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import sources as book_sources
+import purify
 
 HOME = os.path.expanduser("~")
 DATA_ROOT = os.environ.get("NOVEL_DATA") or os.path.join(
@@ -54,6 +55,7 @@ os.makedirs(LIB, exist_ok=True)
 
 _lock = threading.Lock()
 _text_cache = {"id": None, "mtime": 0.0, "text": ""}
+_sources_cache = {"key": None, "data": []}
 
 DEFAULT_SETTINGS = {"fontSize": 17, "theme": "paper", "lastBookId": ""}
 
@@ -160,6 +162,146 @@ def extract_author(text, fallback_name):
     if m:
         return m.group(1)
     return ""
+
+
+# ---------------------------------------------------------------- 章节顺序
+
+_CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3,
+              "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_CN_UNITS = {"十": 10, "百": 100, "千": 1000}
+CH_NUM_RE = re.compile(
+    r"第\s*([0-9]{1,6}|[零〇一二三四五六七八九十百千万两]{1,8})\s*[章节回]")
+LEAD_NUM_RE = re.compile(r"^\s*([0-9]{1,6})[\.、:：\s]")
+
+
+def _cn_to_int(text):
+    total = 0
+    cur = 0
+    for ch in text:
+        if ch in _CN_DIGITS:
+            cur = _CN_DIGITS[ch]
+        elif ch in _CN_UNITS:
+            total += (cur or 1) * _CN_UNITS[ch]
+            cur = 0
+        elif ch == "万":
+            total = (total + cur) * 10000
+            cur = 0
+        else:
+            return None
+    return total + cur
+
+
+def chapter_number(title):
+    t = title or ""
+    m = CH_NUM_RE.search(t) or LEAD_NUM_RE.match(t)
+    if not m:
+        return None
+    raw = m.group(1)
+    if raw.isdigit():
+        return int(raw)
+    return _cn_to_int(raw)
+
+
+def normalize_chapter_order(chapters):
+    """清理目录：去重（书源常把「最新章节」块插在开头）+ 倒序自动翻转。"""
+    seen = set()
+    cleaned = []
+    for ch in reversed(chapters):
+        key = ch.get("url") or ch.get("title")
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(ch)
+    cleaned.reverse()
+
+    nums = [n for n in (chapter_number(c.get("title")) for c in cleaned)
+            if n is not None]
+    if len(nums) >= 3:
+        up = sum(1 for a, b in zip(nums, nums[1:]) if b > a)
+        down = sum(1 for a, b in zip(nums, nums[1:]) if b < a)
+        if down > up * 2 and nums[0] > nums[-1]:
+            cleaned.reverse()
+    return cleaned
+
+
+def _chapter_index_map(old_chs, new_chs):
+    """按章节地址把旧下标映射到新下标。"""
+    by_url = {}
+    for i, ch in enumerate(new_chs):
+        by_url.setdefault(ch.get("url"), i)
+    mapping = {}
+    for i, ch in enumerate(old_chs):
+        j = by_url.get(ch.get("url"))
+        if j is not None:
+            mapping[i] = j
+    return mapping
+
+
+def _remap_chapter_cache(bid, mapping):
+    """目录重排后，把已缓存的章节文件按新下标重命名。"""
+    d = os.path.join(book_dir(bid), "ch")
+    if not os.path.isdir(d):
+        return
+    try:
+        names = [x for x in os.listdir(d) if x.endswith(".txt")]
+    except OSError:
+        return
+    items = []
+    for name in names:
+        stem = name[:-4]
+        if not stem.isdigit():
+            continue
+        old = int(stem)
+        new = mapping.get(old)
+        if new is None or new == old:
+            continue
+        items.append((os.path.join(d, name),
+                      os.path.join(d, name + ".swap"),
+                      os.path.join(d, "%d.txt" % new)))
+    for src, tmp, _ in items:
+        try:
+            os.replace(src, tmp)
+        except OSError:
+            pass
+    for _, tmp, dst in items:
+        try:
+            os.replace(tmp, dst)
+        except OSError:
+            pass
+
+
+def migrate_online_toc_order():
+    """启动时修正历史上导入的倒序/重复网络书目录，并同步进度与缓存。"""
+    try:
+        bids = os.listdir(LIB)
+    except OSError:
+        return
+    for bid in bids:
+        try:
+            meta = read_meta(bid)
+        except (OSError, ValueError):
+            continue
+        if (meta.get("type") or "local") != "online":
+            continue
+        chs = meta.get("chapters") or []
+        fixed = normalize_chapter_order(chs)
+        if fixed == chs:
+            continue
+        mapping = _chapter_index_map(chs, fixed)
+        old_idx = int((load_state()["books"].get(bid) or {}).get("chapter", 0))
+        new_idx = mapping.get(old_idx, min(old_idx, len(fixed) - 1))
+        meta["chapters"] = fixed
+        try:
+            write_meta(bid, meta)
+        except OSError:
+            continue
+        _remap_chapter_cache(bid, mapping)
+
+        def mut(st, bid=bid, idx=new_idx):
+            prog = st["books"].get(bid)
+            if isinstance(prog, dict):
+                prog["chapter"] = max(0, idx)
+        save_state_locked(mut)
 
 
 # ---------------------------------------------------------------- 书库操作
@@ -357,6 +499,7 @@ def read_chapter(bid, idx):
     body = text[int(ch["start"]):int(ch["end"])]
     if len(body) > MAX_CHAPTER_CHARS:
         body = body[:MAX_CHAPTER_CHARS] + "\n\n……（本章过长，已截断）"
+    body = purify.purify_text(body)
     return {
         "index": idx,
         "total": len(chs),
@@ -395,6 +538,13 @@ _sources_lock = threading.Lock()
 
 def load_sources():
     try:
+        st = os.stat(SOURCES_FILE)
+    except OSError:
+        return []
+    key = (st.st_mtime_ns, st.st_size)
+    if _sources_cache["key"] == key:
+        return list(_sources_cache["data"])
+    try:
         with open(SOURCES_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
@@ -403,7 +553,10 @@ def load_sources():
         data = data.get("sources")
     if not isinstance(data, list):
         return []
-    return [s for s in data if isinstance(s, dict) and s.get("id")]
+    items = [s for s in data if isinstance(s, dict) and s.get("id")]
+    _sources_cache["key"] = key
+    _sources_cache["data"] = items
+    return list(items)
 
 
 def save_sources(items):
@@ -484,7 +637,7 @@ def import_sources_from(path=None, text=None):
             raise ValueError("不允许导入该路径")
         if not real.lower().endswith(".json") or not os.path.isfile(real):
             raise ValueError("不是 json 文件")
-        if os.path.getsize(real) > 8 * 1024 * 1024:
+        if os.path.getsize(real) > 40 * 1024 * 1024:
             raise ValueError("书源文件过大")
         with open(real, "r", encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -495,7 +648,49 @@ def import_sources_from(path=None, text=None):
         obj = json.loads(text)
     except ValueError:
         raise ValueError("JSON 解析失败，请检查书源文件")
+    if purify.looks_like_rules(obj):
+        st = purify.import_rules(purify.extract_rule_list(obj))
+        return {"imported": 0, "skipped": 0, "total": 0, "rules": st["total"],
+                "usable": st["usable"], "js": st["js"]}
     return import_sources(parse_source_payload(obj))
+
+
+def import_purify_rules(payload):
+    """导入 legado 净化规则：path / url / text 三选一。"""
+    path = (payload.get("path") or "").strip()
+    url = (payload.get("url") or "").strip()
+    text = payload.get("text") or ""
+    if url:
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError("只支持 http/https 链接")
+        text = book_sources.http_get(url, timeout=60, limit=10 * 1024 * 1024)
+    elif path:
+        real = os.path.realpath(path)
+        if not allowed_path(real):
+            raise ValueError("不允许导入该路径")
+        with open(real, "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    if not text:
+        raise ValueError("缺少净化规则内容")
+    try:
+        obj = json.loads(text.strip().lstrip("\ufeff"))
+    except ValueError:
+        raise ValueError("JSON 解析失败")
+    if not purify.looks_like_rules(obj):
+        raise ValueError("不是 legado 净化规则文件")
+    st = purify.import_rules(purify.extract_rule_list(obj))
+    return {"rules": st["total"], "usable": st["usable"], "js": st["js"]}
+
+
+def import_sources_from_url(url):
+    """从 http/https 链接直接拉取书源 JSON 并导入。"""
+    url = (url or "").strip()
+    if not url:
+        raise ValueError("缺少书源链接")
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise ValueError("只支持 http/https 链接")
+    text = book_sources.http_get(url, timeout=60, limit=30 * 1024 * 1024)
+    return import_sources_from(text=text)
 
 
 def scan_source_files():
@@ -522,7 +717,8 @@ def scan_source_files():
                 continue
             if size < 40 or size > 8 * 1024 * 1024:
                 continue
-            if "bookSourceName" not in head and "\"sources\"" not in head:
+            if ("bookSourceName" not in head and "\"sources\"" not in head
+                    and "\"pattern\"" not in head and "\"replacement\"" not in head):
                 continue
             seen.add(real)
             results.append({
@@ -530,6 +726,7 @@ def scan_source_files():
                 "name": os.path.splitext(fn)[0],
                 "size": size,
                 "mtime": int(os.path.getmtime(real)),
+                "kind": "rules" if ("bookSourceName" not in head and "\"sources\"" not in head) else "source",
             })
 
     for sub in ("Documents", "Downloads", "Desktop", "Books", "Novels"):
@@ -568,7 +765,7 @@ def get_source(sid):
 
 def _safe_search(src, key):
     try:
-        return src, book_sources.search(src, key, timeout=8), None
+        return src, book_sources.search(src, key, timeout=6, retries=0), None
     except Exception as exc:  # noqa: BLE001  单个书源失败不影响整体
         return src, [], str(exc) or exc.__class__.__name__
 
@@ -638,6 +835,9 @@ def add_online_book(payload):
     info = book_sources.fetch_book_info(src, book_url, fallback)
     toc_url = info.get("tocUrl") or book_url
     chapters = book_sources.fetch_toc(src, toc_url)
+    chapters = normalize_chapter_order(chapters)
+    if not chapters:
+        raise ValueError("没有抓到目录，换一个书源试试")
 
     bid = hashlib.md5((sid + book_url).encode("utf-8")).hexdigest()[:14]
     d = book_dir(bid)
@@ -691,6 +891,7 @@ def read_online_chapter(bid, meta, idx):
         os.replace(tmp, cache)
     if len(body) > MAX_CHAPTER_CHARS:
         body = body[:MAX_CHAPTER_CHARS] + "\n\n……（本章过长，已截断）"
+    body = purify.purify_text(body)
     return {
         "index": idx,
         "total": len(chs),
@@ -756,6 +957,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(list_sources())
             if parts == ["api", "sources", "importable"]:
                 return self._json(scan_source_files())
+            if parts == ["api", "purify"]:
+                return self._json(purify.stats())
             if parts == ["api", "search"]:
                 qs = parse_qs(urlsplit(self.path).query)
                 key = (qs.get("q") or [""])[0]
@@ -799,9 +1002,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(import_sources_from(
                     (body.get("path") or "").strip() or None,
                     body.get("text") or None))
+            if parts == ["api", "sources", "import_url"]:
+                return self._json(import_sources_from_url(body.get("url") or ""))
             if len(parts) == 3 and parts[0] == "api" and parts[1] == "sources":
                 return self._json(set_source_enabled(
                     parts[2], bool(body.get("enabled", True))))
+            if parts == ["api", "purify"]:
+                purify.set_enabled(bool(body.get("enabled", True)))
+                return self._json(purify.stats())
+            if parts == ["api", "purify", "import"]:
+                return self._json(import_purify_rules(body))
             if parts == ["api", "online"]:
                 return self._json(add_online_book(body))
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "book" \
@@ -837,6 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    migrate_online_toc_order()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
     srv.serve_forever()

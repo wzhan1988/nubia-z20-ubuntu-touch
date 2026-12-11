@@ -50,6 +50,9 @@ MainView {
     property int totalChapters: 0
     property real restorePercent: 0
     property real pendingPercent: 0
+    property string pendingBookId: ""
+    property int pendingChapter: -1
+    property int chapterSeq: 0
 
     property bool importBusy: false
     property string toastText: ""
@@ -160,8 +163,14 @@ MainView {
 
     function openBook(book) {
         if (!book) return
+        root.saveProgressNow()
         root.closeDrawers()
         root.currentBook = book
+        root.currentChapter = -1
+        root.totalChapters = 0
+        reader.loading = true
+        reader.chapterTitle = ""
+        reader.chapterText = ""
         root.lastBookId = book.id
         root.saveSettings()
         root.restorePercent = book.percent > 0.01 ? book.percent : 0
@@ -181,10 +190,21 @@ MainView {
         if (!root.currentBook || n < 0) return
         if (root.totalChapters > 0 && n >= root.totalChapters) return
         var book = root.currentBook
+        var seq = ++root.chapterSeq
+        if (mode === "start" || mode === "end") {
+            // 跳章时立刻记下目标章节，避免马上切书时把旧章节存回去
+            root.pendingBookId = book.id
+            root.pendingChapter = n
+            root.pendingPercent = mode === "end" ? 0.99 : 0
+            progressTimer.restart()
+        }
         if (book.type === "online")
             root.showToast("正在加载第 " + (n + 1) + " 章…")
         api("GET", "/api/book/" + book.id + "/chapter/" + n, null, function(status, data) {
+            if (seq !== root.chapterSeq || !root.currentBook || root.currentBook.id !== book.id)
+                return
             if (status !== 200 || !data) {
+                reader.loading = false
                 root.showToast("章节加载失败")
                 return
             }
@@ -192,6 +212,7 @@ MainView {
             root.totalChapters = data.total
             reader.chapterTitle = data.title
             reader.chapterText = data.text
+            reader.loading = false
             tocPanel.currentIndex = data.index
             tocPanel.scrollToCurrent()
             if (mode === "end") {
@@ -210,8 +231,36 @@ MainView {
 
     function onReaderProgress(percent) {
         if (!root.currentBook || root.currentChapter < 0) return
+        root.pendingBookId = root.currentBook.id
+        root.pendingChapter = root.currentChapter
         root.pendingPercent = percent
         progressTimer.restart()
+    }
+
+    function updateBookProgress(bid, ch, pct) {
+        if (root.currentBook && root.currentBook.id === bid) {
+            root.currentBook.chapter = ch
+            root.currentBook.percent = pct
+        }
+        for (var i = 0; i < booksModel.count; i++) {
+            if (booksModel.get(i).id === bid) {
+                booksModel.setProperty(i, "chapter", ch)
+                booksModel.setProperty(i, "percent", pct)
+                break
+            }
+        }
+    }
+
+    function saveProgressNow() {
+        progressTimer.stop()
+        if (root.pendingBookId.length === 0 || root.pendingChapter < 0)
+            return
+        var bid = root.pendingBookId
+        var ch = root.pendingChapter
+        var pct = root.pendingPercent
+        root.pendingBookId = ""
+        root.api("POST", "/api/book/" + bid + "/progress", { chapter: ch, percent: pct }, null)
+        root.updateBookProgress(bid, ch, pct)
     }
 
     // ------------------------------------------------------------ 导入 / 删除
@@ -356,6 +405,15 @@ MainView {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: units.dp(1)
 
+                ToolButton {
+                    theme: root.palette
+                    label: "目录"
+                    active: root.tocOpen
+                    onClicked: {
+                        root.shelfOpen = false
+                        root.tocOpen = !root.tocOpen
+                    }
+                }
                 ToolButton {
                     theme: root.palette
                     label: "A-"
@@ -570,10 +628,6 @@ MainView {
     Timer {
         id: progressTimer
         interval: 1200
-        onTriggered: {
-            if (root.currentBook && root.currentChapter >= 0)
-                root.api("POST", "/api/book/" + root.currentBook.id + "/progress",
-                         { chapter: root.currentChapter, percent: root.pendingPercent }, null)
-        }
+        onTriggered: root.saveProgressNow()
     }
 }

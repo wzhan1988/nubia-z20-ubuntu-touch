@@ -1,6 +1,6 @@
 # ── 不入库：大体积二进制、分区备份、离线数据 ──────────────────────
 # 说明：本仓库只保存源码、脚本、文档与文本配置。
-# 现象：项目目录 59 GB，其中固件/备份/DDR dump 占绝大多数，不入库。
+# 背景：本地工作目录约 60 GB，其中固件/EDL 备份/DDR dump/内核树占绝大多数，均不入库。
 
 # 分区与镜像备份
 ubuntu-touch-port/backup/
@@ -13,6 +13,7 @@ ubuntu-touch-port/firmware/*.zip
 ubuntu-touch-port/firmware/dtbs/
 ubuntu-touch-port/firmware/out/
 ubuntu-touch-port/firmware/parts/
+/firmware/
 
 # 编译产物与下载缓存
 ubuntu-touch-port/build-tools/
@@ -21,12 +22,21 @@ ubuntu-touch-port/kernel-ztemt/
 ubuntu-touch-port/device_nubia_nx627j/
 ubuntu-touch-port/ref_oneplus7_halium10/
 
+# 本地虚拟化环境（Lima 二进制、磁盘镜像）
+/tools/
+/bootlogs/
+/.tmp-shots/
+nohup.out
+
 # EDL 8 GB DDR dump 与工具链二进制
 ubuntu-touch-port/tools/edl-code/memory/
 ubuntu-touch-port/tools/bin/
 ubuntu-touch-port/tools/libexec/
 ubuntu-touch-port/tools/share/
 ubuntu-touch-port/tools/loaders.tar.gz
+
+# 第三方 EDL 工具源码（bkerler/edl，GPL-3.0），按 docs/SOURCES.md 指引单独获取
+ubuntu-touch-port/tools/edl-code/
 
 # edl-code 内的第三方二进制（保留 py 源码）
 ubuntu-touch-port/tools/edl-code/Loaders/
@@ -47,8 +57,15 @@ ubuntu-touch-port/tools/edl-code/fastpwn.exe
 *.zip
 *.log
 *.pyc
+*.click
 __pycache__/
 .DS_Store
 
+# 内部工作记忆（与 docs/IMPLEMENTATION.md / docs/ 重复）
+local-notes/
+
 # Python venv（工具链本地环境，不入库）
 ubuntu-touch-port/tools/edl-venv/
+
+# 临时截图
+.screenshots/.tmp/

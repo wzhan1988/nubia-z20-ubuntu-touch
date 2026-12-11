@@ -9,6 +9,7 @@
   searchUrl 中的 {{key}} / {{page}}，以及 url 后的 ,{"method":"POST",...} 选项
 不支持：@js:、@XPath、@json: 等需要脚本或额外解析器的规则。
 """
+import gzip
 import hashlib
 import json
 import re
@@ -561,24 +562,30 @@ def _decode(raw, charset):
     return raw.decode("utf-8", "replace")
 
 
-def http_get(url, source=None, data=None, timeout=None):
+def http_get(url, source=None, data=None, timeout=None, limit=None, retries=1):
     source = source or {}
     timeout = timeout or source.get("timeout") or DEFAULT_TIMEOUT
     headers = {
         "User-Agent": source.get("ua") or UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+        "Accept-Encoding": "gzip",
     }
     if data is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
 
     last_error = None
-    for attempt in range(2):
+    for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=_SSL_CTX) as resp:
-                raw = resp.read(MAX_BYTES)
+                raw = resp.read(limit or MAX_BYTES)
                 charset = resp.headers.get_content_charset()
+                if "gzip" in (resp.headers.get("Content-Encoding") or "").lower():
+                    try:
+                        raw = gzip.decompress(raw)
+                    except OSError:
+                        pass
             return _decode(raw, charset or source.get("charset"))
         except urllib.error.HTTPError as exc:
             raise RuntimeError("HTTP %s" % exc.code)
@@ -586,12 +593,12 @@ def http_get(url, source=None, data=None, timeout=None):
             reason = exc.reason
             timed_out = isinstance(reason, (TimeoutError, socket.timeout)) \
                 or "timed out" in str(reason)
-            if timed_out and attempt == 0:
+            if timed_out and attempt < retries:
                 last_error = reason
                 continue
             raise RuntimeError("网络不可达: %s" % (reason,))
         except (TimeoutError, socket.timeout) as exc:
-            if attempt == 0:
+            if attempt < retries:
                 last_error = exc
                 continue
             raise RuntimeError("请求超时")
@@ -722,7 +729,7 @@ def normalize_source(raw):
 
 # ---------------------------------------------------------------- 业务操作
 
-def search(source, key, timeout=None):
+def search(source, key, timeout=None, retries=1):
     if not source.get("enabled", True):
         return []
     rule = source.get("ruleSearch") or {}
@@ -731,7 +738,7 @@ def search(source, key, timeout=None):
     url, method, body = build_url(source.get("searchUrl"), key,
                                   base=source.get("url") or "")
     html = http_get(url, source, data=body if method == "POST" else None,
-                    timeout=timeout)
+                    timeout=timeout, retries=retries)
     doc = parse_html(html)
     nodes = apply_rule([doc], rule["bookList"])
     results = []

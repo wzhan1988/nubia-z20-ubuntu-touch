@@ -92,4 +92,46 @@ Item {
         if (tocPanel.currentIndex >= 0)
             list.positionViewAtIndex(tocPanel.currentIndex, ListView.Contain)
     }
+
+    function scrollTop() {
+        if (list.contentY > 0)
+            topAnim.start()
+    }
+
+    NumberAnimation {
+        id: topAnim
+        target: list
+        property: "contentY"
+        to: 0
+        duration: 220
+        easing.type: Easing.OutCubic
+    }
+
+    // 一键回到目录顶部（列表下滑后出现）
+    Rectangle {
+        id: topBtn
+        visible: list.contentY > units.dp(120)
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: units.dp(16)
+        anchors.bottomMargin: units.dp(16)
+        width: units.dp(62)
+        height: units.dp(34)
+        radius: height / 2
+        color: tocPanel.theme.accent
+        opacity: 0.92
+
+        Text {
+            anchors.centerIn: parent
+            text: "置顶"
+            color: tocPanel.theme.bg
+            font.pixelSize: units.dp(12)
+            font.bold: true
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: tocPanel.scrollTop()
+        }
+    }
 }

@@ -10,16 +10,19 @@ Item {
     property bool busy: false
     property bool importOpen: false
     property string statusText: ""
+    property string addingBookUrl: ""
     property string sourceFilterId: ""
     property string sourceFilterName: ""
     property bool searching: false
     property bool searched: false
-    property bool searchIncomplete: false
+    property bool stopped: false
     property bool exactSearch: false
     property string searchKey: ""
     property int searchSeq: 0
     property int searchDone: 0
     property int searchTotal: 0
+    property bool purifyEnabled: true
+    property int purifyUsable: 0
     property int searchErrors: 0
     property int activeSearch: 0
     property var searchQueue: []
@@ -35,14 +38,6 @@ Item {
     ListModel { id: resultModel }
     ListModel { id: sourceModel }
     ListModel { id: fileModel }
-
-    // 整体搜索时限：超时未返回的书源不再等，先展示已有结果
-    Timer {
-        id: searchTimeout
-        interval: 20000
-        repeat: false
-        onTriggered: panel.finishByTimeout()
-    }
 
     function req(method, path, body, cb, timeout) {
         var xhr = new XMLHttpRequest()
@@ -74,14 +69,33 @@ Item {
         sourceFilterId = ""
         sourceFilterName = ""
         loadSources()
+        loadPurify()
+    }
+
+    function loadPurify() {
+        req("GET", "/api/purify", null, function(status, data) {
+            if (status !== 200 || !data) return
+            panel.purifyEnabled = !!data.enabled
+            panel.purifyUsable = data.usable || 0
+        })
+    }
+
+    function togglePurify() {
+        req("POST", "/api/purify", { enabled: !panel.purifyEnabled }, function(status, data) {
+            if (status !== 200 || !data) {
+                statusText = "操作失败"
+                return
+            }
+            panel.purifyEnabled = !!data.enabled
+            panel.purifyUsable = data.usable || 0
+            statusText = data.enabled
+                    ? ("正文净化已开启（内置 + " + (data.usable || 0) + " 条导入规则）")
+                    : "正文净化已关闭"
+        })
     }
 
     function searchStatusLabel() {
-        var suffix = ""
-        if (searchErrors > 0)
-            suffix = searchIncomplete
-                ? ("（" + searchErrors + " 个书源未返回）")
-                : ("（" + searchErrors + " 个书源出错）")
+        var suffix = searchErrors > 0 ? ("（" + searchErrors + " 个书源出错）") : ""
         var head = exactSearch ? "精准搜索" : "搜索"
         if (searching) {
             if (searchTotal <= 0)
@@ -91,6 +105,8 @@ Item {
         }
         if (!searched)
             return ""
+        if (stopped)
+            return "已停止 · " + resultModel.count + " 条" + suffix
         if (resultModel.count === 0)
             return searchErrors > 0
                 ? (head + "完成 · 没有结果" + suffix)
@@ -145,7 +161,7 @@ Item {
         cancelSearch(false)
         searchKey = key
         searched = true
-        searchIncomplete = false
+        stopped = false
         statusText = ""
         resultModel.clear()
         seenKeys = ({})
@@ -187,7 +203,7 @@ Item {
             ids.push(sourceFilterId)
             return ids
         }
-        for (var i = 0; i < sourceModel.count && ids.length < 10; i++) {
+        for (var i = 0; i < sourceModel.count; i++) {
             var s = sourceModel.get(i)
             if (s.enabled)
                 ids.push(s.id)
@@ -208,13 +224,12 @@ Item {
         searching = true
         searchTotal = ids.length
         searchQueue = ids.slice(0)
-        searchTimeout.restart()
         pumpSearch(seq)
     }
 
     function pumpSearch(seq) {
         while (seq === panel.searchSeq && panel.searchQueue.length > 0
-               && panel.activeSearch < 4) {
+               && panel.activeSearch < 12) {
             var sid = panel.searchQueue.shift()
             var key = (input.text || "").trim()
             panel.activeSearch++
@@ -268,18 +283,18 @@ Item {
         activeSearch = 0
         searchQueue = []
         searchXhrs = []
-        searchTimeout.stop()
+        stopped = false
         // 进度和结果数都在搜索框下方的状态行里，底栏不再重复
         statusText = ""
     }
 
-    function finishByTimeout() {
+    function stopSearch() {
         if (!searching)
             return
-        searchIncomplete = true
-        searchErrors += Math.max(0, searchTotal - searchDone)
         cancelSearch(false)
-        finishSearch()
+        stopped = true
+        searched = true
+        statusText = ""
     }
 
     function cancelSearch(resetStatus) {
@@ -287,7 +302,6 @@ Item {
         searching = false
         activeSearch = 0
         searchQueue = []
-        searchTimeout.stop()
         for (var i = 0; i < searchXhrs.length; i++) {
             try { searchXhrs[i].abort() } catch (e) {}
         }
@@ -297,15 +311,20 @@ Item {
     }
 
     function addResult(index) {
-        if (busy || index < 0 || index >= resultModel.count)
+        if (index < 0 || index >= resultModel.count)
             return
+        if (panel.addingBookUrl.length > 0) {
+            statusText = "正在加入上一本，请稍候"
+            return
+        }
         var item = resultModel.get(index)
         if (!item.bookUrl) {
             statusText = "这条结果缺少书籍地址，换一个书源试试"
             return
         }
-        panel.busy = true
-        statusText = "正在抓取目录…"
+        // 后台抓目录，不遮挡搜索页；成功后才进入阅读
+        panel.addingBookUrl = item.bookUrl
+        statusText = "正在后台抓取目录…可以继续搜索"
         req("POST", "/api/online", {
             sourceId: item.sourceId,
             bookUrl: item.bookUrl,
@@ -314,12 +333,12 @@ Item {
             intro: item.intro,
             coverUrl: item.coverUrl
         }, function(status, data) {
-            panel.busy = false
+            panel.addingBookUrl = ""
             if (status !== 200 || !data || !data.id) {
                 statusText = (data && data.error) ? data.error : "加入书架失败"
                 return
             }
-            statusText = "已加入书架"
+            statusText = "已加入《" + (data.title || item.title) + "》，正在打开…"
             panel.bookAdded(data.id)
         })
     }
@@ -349,10 +368,42 @@ Item {
                 return
             }
             importOpen = false
+            if (data.rules !== undefined) {
+                statusText = "已导入净化规则 " + data.rules + " 条，可运行 " + data.usable + " 条"
+                loadPurify()
+                return
+            }
             statusText = "导入 " + data.imported + " 个书源"
                 + (data.skipped > 0 ? ("，跳过 " + data.skipped + " 个") : "")
             loadSources()
         })
+    }
+
+    function importSourceUrl(url) {
+        if (busy) return
+        var u = (url || "").trim()
+        if (u.length === 0) {
+            statusText = "请粘贴书源链接"
+            return
+        }
+        busy = true
+        statusText = "正在下载并导入…"
+        req("POST", "/api/sources/import_url", { url: u }, function(status, data) {
+            busy = false
+            if (status !== 200 || !data) {
+                statusText = (data && data.error) ? data.error : "链接导入失败"
+                return
+            }
+            importOpen = false
+            if (data.rules !== undefined) {
+                statusText = "已从链接导入净化规则 " + data.rules + " 条，可运行 " + data.usable + " 条"
+                loadPurify()
+                return
+            }
+            statusText = "已从链接导入 " + data.imported + " 个书源，共 " + data.total + " 个"
+                + (data.skipped > 0 ? ("（跳过 " + data.skipped + " 个）") : "")
+            loadSources()
+        }, 600000)
     }
 
     function toggleSource(index) {
@@ -577,9 +628,9 @@ Item {
                 anchors.rightMargin: units.dp(12)
                 anchors.verticalCenter: parent.verticalCenter
                 width: units.dp(64)
-                text: "搜索"
+                text: panel.searching ? "停止" : "搜索"
                 enabled: !panel.busy
-                onClicked: panel.doSearch()
+                onClicked: panel.searching ? panel.stopSearch() : panel.doSearch()
             }
         }
 
@@ -734,15 +785,17 @@ Item {
                     anchors.rightMargin: units.dp(20)
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: units.dp(20)
-                    width: units.dp(48)
+                    width: units.dp(52)
                     height: units.dp(24)
                     radius: units.dp(3)
-                    color: panel.theme.accent
+                    color: panel.addingBookUrl === model.bookUrl
+                           ? panel.theme.panelAlt : panel.theme.accent
 
                     Text {
                         anchors.centerIn: parent
-                        text: "加入"
-                        color: "#fdf8ec"
+                        text: panel.addingBookUrl === model.bookUrl ? "加入中" : "加入"
+                        color: panel.addingBookUrl === model.bookUrl
+                               ? panel.theme.subtext : "#fdf8ec"
                         font.pixelSize: units.dp(11)
                     }
                 }
@@ -750,6 +803,7 @@ Item {
                 MouseArea {
                     id: tapArea
                     anchors.fill: parent
+                    enabled: panel.addingBookUrl !== model.bookUrl
                     onClicked: panel.addResult(index)
                 }
             }
@@ -802,12 +856,22 @@ Item {
             Text {
                 anchors.left: parent.left
                 anchors.leftMargin: units.dp(140)
-                anchors.right: parent.right
-                anchors.rightMargin: units.dp(12)
+                anchors.right: purifyBtn.left
+                anchors.rightMargin: units.dp(8)
                 anchors.verticalCenter: parent.verticalCenter
                 text: sourceModel.count + " 个书源 · 点书源只搜它"
                 color: panel.theme.subtext
                 font.pixelSize: units.dp(10)
+            }
+
+            Button {
+                id: purifyBtn
+                anchors.right: parent.right
+                anchors.rightMargin: units.dp(12)
+                anchors.verticalCenter: parent.verticalCenter
+                width: units.dp(78)
+                text: panel.purifyEnabled ? "净化 开" : "净化 关"
+                onClicked: panel.togglePurify()
             }
         }
 
@@ -1035,9 +1099,51 @@ Item {
                 }
             }
 
+            // 链接一键导入
+            Item {
+                id: urlRow
+                anchors.top: importHead.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: units.dp(52)
+
+                TextField {
+                    id: urlInput
+                    anchors.left: parent.left
+                    anchors.leftMargin: units.dp(12)
+                    anchors.right: urlBtn.left
+                    anchors.rightMargin: units.dp(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: units.dp(36)
+                    placeholderText: "粘贴书源链接，如 https://…/full.json"
+                    font.pixelSize: units.dp(11)
+                    inputMethodHints: Qt.ImhUrlCharactersOnly
+                }
+
+                Button {
+                    id: urlBtn
+                    anchors.right: parent.right
+                    anchors.rightMargin: units.dp(12)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: units.dp(76)
+                    height: units.dp(32)
+                    text: "链接导入"
+                    enabled: !panel.busy
+                    onClicked: panel.importSourceUrl(urlInput.text)
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 1
+                    color: panel.theme.divider
+                    opacity: 0.6
+                }
+            }
+
             ListView {
                 id: fileList
-                anchors.top: importHead.bottom
+                anchors.top: urlRow.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: importHint.top
@@ -1089,9 +1195,11 @@ Item {
                 height: units.dp(32)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: fileModel.count > 0
-                      ? "支持 legado / 阅读 3.0 书源，单个或整包 JSON"
-                      : "没找到书源 JSON\n把它放到 文档 或 下载 目录后重新打开"
+                text: panel.busy && panel.importOpen
+                      ? "正在下载并导入，合集较大时需要几分钟，请保持页面打开…"
+                      : (fileModel.count > 0
+                         ? "支持 legado / 阅读 3.0 书源；也可在上方粘贴合集链接"
+                         : "没找到本地书源 JSON\n可把文件放到 文档 或 下载 目录，或直接粘贴链接导入")
                 color: panel.theme.subtext
                 font.pixelSize: units.dp(10)
                 wrapMode: Text.Wrap

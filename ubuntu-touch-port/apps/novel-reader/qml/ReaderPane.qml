@@ -7,9 +7,11 @@ Item {
     property var theme
     property string chapterTitle: ""
     property string chapterText: ""
+    property string bodyText: ""
     property int chapterIndex: -1
     property int chapterTotal: 0
     property int fontSize: 17
+    property bool loading: false
 
     property int linesPerPage: 1
     property int totalLines: 0
@@ -45,7 +47,7 @@ Item {
         id: measure
         visible: false
         width: pane.textWidth
-        text: pane.chapterText
+        text: pane.bodyText
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         font.pixelSize: units.dp(pane.fontSize)
@@ -129,7 +131,7 @@ Item {
                 x: pane.marginH + pane.slide * pane.width
                 width: pane.textWidth
                 y: -pane.pageIndex * pane.linesPerPage * pane.linePx
-                text: pane.chapterText
+                text: pane.bodyText
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: pane.theme.text
@@ -145,7 +147,7 @@ Item {
                 x: pane.marginH + (pane.slide < 0 ? 1 + pane.slide : pane.slide - 1) * pane.width
                 width: pane.textWidth
                 y: -pane.pendingPage * pane.linesPerPage * pane.linePx
-                text: pane.chapterText
+                text: pane.bodyText
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: pane.theme.text
@@ -171,10 +173,12 @@ Item {
         }
 
         Text {
-            visible: pane.chapterText.length === 0
+            visible: pane.bodyText.length === 0
             anchors.centerIn: parent
             width: Math.max(0, pane.width - units.dp(56))
-            text: "从左上角打开书架\n选择一本小说，或点 ＋ 导入 TXT"
+            text: pane.loading
+                  ? "正在加载…"
+                  : "从左上角打开书架\n选择一本小说，或点 ＋ 导入 TXT"
             color: pane.theme.subtext
             font.pixelSize: units.dp(13)
             horizontalAlignment: Text.AlignHCenter
@@ -251,7 +255,7 @@ Item {
         Text {
             id: pageText
             anchors.centerIn: parent
-            text: pane.chapterText.length > 0
+            text: pane.bodyText.length > 0
                   ? ((pane.pageIndex + 1) + " / " + pane.pageCount)
                   : ""
             color: pane.theme.subtext
@@ -305,8 +309,40 @@ Item {
         progressChanged(pagePercent())
     }
 
+    // 段落处理：去空行、去掉原有缩进，再统一加两个全角空格首行缩进
+    // 注意：Z20 的 Qt 里 \s 正则会误伤汉字，这里逐字符判断
+    function isSpaceChar(c) {
+        return c === " " || c === "\t" || c === "\r" || c === "\n"
+            || c === "\u3000" || c === "\u00a0"
+    }
+
+    function trimSpace(s) {
+        var a = 0
+        var b = s.length
+        while (a < b && isSpaceChar(s.charAt(a)))
+            a++
+        while (b > a && isSpaceChar(s.charAt(b - 1)))
+            b--
+        return s.substring(a, b)
+    }
+
+    function formatParagraphs(t) {
+        if (!t)
+            return ""
+        var src = t.split("\r\n").join("\n").split("\r").join("\n")
+        var lines = src.split("\n")
+        var out = []
+        for (var i = 0; i < lines.length; i++) {
+            var s = trimSpace(lines[i])
+            if (s.length === 0)
+                continue
+            out.push("\u3000\u3000" + s)
+        }
+        return out.join("\n")
+    }
+
     function repaginate() {
-        if (chapterText.length === 0) {
+        if (bodyText.length === 0) {
             totalLines = 0
             pageCount = 1
             pageIndex = 0
@@ -442,6 +478,7 @@ Item {
     }
 
     onChapterTextChanged: {
+        bodyText = formatParagraphs(chapterText)
         pendingGoto = 1
         dragging = false
         dragDir = 0
