@@ -1,0 +1,2 @@
+# 混淆规则（release 构建默认未启用，需要时把 build-profile.json5 中的 enable 改为 true）
+-keep-global-name

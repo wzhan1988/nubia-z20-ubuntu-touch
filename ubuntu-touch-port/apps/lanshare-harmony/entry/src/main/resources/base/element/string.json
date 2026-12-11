@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "局域网互传主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "与 Ubuntu Touch 手机互传文字、图片和文件"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "互传"
+    }
+  ]
+}

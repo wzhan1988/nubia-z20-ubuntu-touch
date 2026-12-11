@@ -1,0 +1,8 @@
+build/
+entry/build/
+oh_modules/
+.hvigor/
+.idea/
+.tmp-core/
+local.properties
+*.hap

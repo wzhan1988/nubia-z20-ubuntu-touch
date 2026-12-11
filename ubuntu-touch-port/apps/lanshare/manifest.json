@@ -1,0 +1,30 @@
+{
+    "architecture": "arm64",
+    "description": "局域网互传：与鸿蒙手机在同一 WiFi 下自动发现，点对点发送文字、图片和任意附件，文件直接落到下载目录，不经过任何服务器。",
+    "framework": "ubuntu-touch-24.04-2.x",
+    "hooks": {
+        "lanshare": {
+            "desktop": "lanshare.desktop"
+        }
+    },
+    "icon": "lanshare.png",
+    "installed-size": "52",
+    "keywords": [
+        "share",
+        "transfer",
+        "lan",
+        "ftp",
+        "互传",
+        "传输",
+        "局域网",
+        "文件"
+    ],
+    "maintainer": "Your Name <you@example.com>",
+    "name": "com.example.lanshare",
+    "policy_groups": [
+        "networking"
+    ],
+    "summary": "与鸿蒙手机局域网互传文字、图片和文件",
+    "title": "互传",
+    "version": "1.0.0"
+}

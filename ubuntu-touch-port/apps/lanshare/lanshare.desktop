@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=互传
+Comment=局域网互传文字、图片和文件
+Icon=lanshare.png
+Terminal=false
+Exec=/bin/sh /opt/click.ubuntu.com/com.example.lanshare/current/launcher.sh
+X-Ubuntu-Touch=true
+X-Lomiri-Touch=true
+X-Lomiri-Single-Instance=true
+X-Ubuntu-Splash-Color=#772953
+X-Ubuntu-Splash-Show-Header=true
+Keywords=share;transfer;lan;互传;传输;局域网;文件;

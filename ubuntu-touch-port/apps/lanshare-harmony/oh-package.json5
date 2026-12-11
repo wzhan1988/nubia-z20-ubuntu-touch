@@ -1,0 +1,11 @@
+{
+  "modelVersion": "26.0.0",
+  "name": "weight_tracker_harmony",
+  "version": "1.0.0",
+  "description": "体重管家 鸿蒙原生版（ArkTS + ArkUI）",
+  "main": "",
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {},
+  "devDependencies": {}
+}
