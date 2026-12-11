@@ -39,9 +39,8 @@
 
 ## 截图
 
-| 小说阅读器（在线书源） | 声轨（音乐播放器） | 互传（局域网） |
-| --- | --- | --- |
-| ![小说阅读器](.screenshots/novel-reader-indent.png) | ![声轨](.screenshots/musicdl-web-suru-nowplaying.png) | ![互传](.screenshots/lanshare-chat4.png) |
+仓库不随附真机截图（截图可能包含局域网 IP、设备名与配对码等个人信息）。
+功能状态以上表与 `docs/` 中的验收记录为准，可自行构建后截图。
 
 ---
 

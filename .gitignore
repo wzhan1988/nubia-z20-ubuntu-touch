@@ -69,3 +69,6 @@ ubuntu-touch-port/tools/edl-venv/
 
 # 临时截图
 .screenshots/.tmp/
+
+# 真机截图：可能包含 IP、设备名、配对码等个人信息，不随公开仓库分发
+.screenshots/
