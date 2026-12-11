@@ -3,6 +3,15 @@
 本项目（nubia Z20 / NX627J Ubuntu Touch 移植）包含或依赖以下第三方作品。
 完整来源、版本与合规说明见 [docs/SOURCES.md](docs/SOURCES.md)。
 
+## 许可证例外
+
+仓库根目录的 [MIT License](LICENSE) 适用于本项目原创代码与文档，但以下部分除外：
+
+- `ubuntu-touch-port/patches/` 中针对 qtmir 的补丁与 `nubiascreenmode.*`
+  是 qtmir（GPL-3.0）的衍生作品，按 **GPL-3.0** 提供；
+- `ubuntu-touch-port/patches/` 中针对 Linux 内核的补丁按 **GPL-2.0** 提供；
+- 第三方组件不适用 MIT，遵循下列各自许可证。
+
 ## 运行时 / 构建依赖
 
 | 组件 | 许可证 | 说明 |
