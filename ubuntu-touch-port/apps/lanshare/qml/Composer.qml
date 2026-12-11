@@ -1,4 +1,5 @@
 import QtQuick 2.12
+import QtQuick 2.12 as QQ
 import Lomiri.Components 1.3
 
 /* 底部输入栏：附件 + 文本 + 发送 */
@@ -49,15 +50,13 @@ Item {
             }
         }
 
-        // 输入框
+        // 输入框：底色与 Lomiri TextField 的自带底色一致（都是白），圆角处才不会露出异色
         Rectangle {
             width: parent.width - units.dp(40) * 2 - units.dp(18)
             height: units.dp(40)
             radius: units.dp(20)
             anchors.verticalCenter: parent.verticalCenter
-            color: "#f5f3f6"
-            border.color: input.activeFocus ? composer.app.clr.brand : "#e6e1e8"
-            border.width: input.activeFocus ? 2 : 1
+            color: "#ffffff"
 
             TextField {
                 id: input
@@ -68,6 +67,15 @@ Item {
                 font.pixelSize: units.dp(15)
                 hasClearButton: false
                 onAccepted: composer.doSend()
+            }
+
+            // 边框画在最上层，否则会被 TextField 的背景盖掉
+            Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                radius: parent.radius
+                border.color: input.activeFocus ? composer.app.clr.brand : "#e6e1e8"
+                border.width: input.activeFocus ? 2 : 1
             }
         }
 
