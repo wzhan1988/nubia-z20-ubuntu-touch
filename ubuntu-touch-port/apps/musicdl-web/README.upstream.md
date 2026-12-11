@@ -1,6 +1,6 @@
 <div align="right">
 
-[English](README.md) · **简体中文**
+**简体中文**
 
 </div>
 

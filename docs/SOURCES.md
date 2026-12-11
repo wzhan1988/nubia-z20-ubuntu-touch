@@ -1,112 +1,126 @@
-# 来源、版本与许可证
+<div align="right">
 
-本仓库只包含**移植过程中自己编写的脚本、配置、补丁、应用代码与文档**。
-操作系统、内核、HAL、工具链等均来自下列上游项目；固件、厂商二进制与分区备份不随仓库分发。
-各组件最终以对应上游仓库中的 `LICENSE` / `COPYING` / `debian/copyright` 为准。
+**English** · [简体中文](SOURCES.zh-CN.md)
 
-## 1. 系统与框架
+</div>
 
-| 组件 | 来源 | 版本 / 分支 | 许可证 |
+# Sources, versions and licenses
+
+This repository contains **only the scripts, configuration, patches, application code and documentation
+written during the porting work**. The operating system, kernel, HALs and toolchain all come from the upstream
+projects listed below; firmware, vendor binaries and partition backups are not distributed with the
+repository. For each component, the `LICENSE` / `COPYING` / `debian/copyright` in the corresponding upstream
+repository is authoritative.
+
+## 1. System and framework
+
+| Component | Source | Version / branch | License |
 | --- | --- | --- | --- |
-| Ubuntu Touch | [UBports](https://ubports.com/) / [ubports/ubuntu-touch](https://gitlab.com/ubports/ubuntu-touch) | 24.04（`24.04-2.x`） | 多许可证（GPL/LGPL/MIT/BSD 等，随包） |
-| Halium | [halium.org](https://halium.org/) / [docs.halium.org](https://docs.halium.org/) | Halium 11 | 各子项目不同（GPL/Apache 等） |
-| Halium 构建工具 | [halium-generic-adaptation-build-tools](https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools) | `main` | Apache-2.0 |
-| Lomiri（Unity8） | [ubports/development/core/lomiri](https://gitlab.com/ubports/development/core/lomiri) | 24.04 源 | GPL-3.0（含 LGPL/BSD 文件） |
-| qtmir | [ubports/development/core/qtmir](https://gitlab.com/ubports/development/core/qtmir) | `0.7.2+0~20261126` | GPL-3.0 / LGPL-2.1 等（见 `debian/copyright`） |
-| Mir | [MirServer/mir](https://github.com/MirServer/mir) | 1.8.3（设备实际版本） | GPL-3.0 |
-| libhybris | [libhybris/libhybris](https://github.com/libhybris/libhybris) | 随 UT 24.04 | 多许可证（Apache-2.0 / GPL-3.0 / LGPL-2.1 / BSD / MIT） |
-| oFono | [ofono/ofono](https://github.com/ofono/ofono)，设备上为 UBports `ofono-sailfish` 分支 | 1.29+git12 | GPL-2.0 |
-| PulseAudio | [pulseaudio/pulseaudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio) | 随 UT 24.04 | LGPL-2.1 |
-| repowerd | UBports 打包的 repowerd | 随 UT 24.04 | 见上游 |
-| systemd | [systemd/systemd](https://github.com/systemd/systemd) | 随 UT 24.04 | LGPL-2.1 |
-| maliit 键盘 | [maliit/keyboard](https://github.com/maliit/keyboard) | 随 UT 24.04 | LGPL-2.1 / GPL-3.0 |
+| Ubuntu Touch | [UBports](https://ubports.com/) / [ubports/ubuntu-touch](https://gitlab.com/ubports/ubuntu-touch) | 24.04 (`24.04-2.x`) | Multiple (GPL/LGPL/MIT/BSD etc., per package) |
+| Halium | [halium.org](https://halium.org/) / [docs.halium.org](https://docs.halium.org/) | Halium 11 | Varies per subproject (GPL/Apache etc.) |
+| Halium build tools | [halium-generic-adaptation-build-tools](https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools) | `main` | Apache-2.0 |
+| Lomiri (Unity8) | [ubports/development/core/lomiri](https://gitlab.com/ubports/development/core/lomiri) | 24.04 archive | GPL-3.0 (with LGPL/BSD files) |
+| qtmir | [ubports/development/core/qtmir](https://gitlab.com/ubports/development/core/qtmir) | `0.7.2+0~20261126` | GPL-3.0 / LGPL-2.1 etc. (see `debian/copyright`) |
+| Mir | [MirServer/mir](https://github.com/MirServer/mir) | 1.8.3 (actual version on device) | GPL-3.0 |
+| libhybris | [libhybris/libhybris](https://github.com/libhybris/libhybris) | Ships with UT 24.04 | Multiple (Apache-2.0 / GPL-3.0 / LGPL-2.1 / BSD / MIT) |
+| oFono | [ofono/ofono](https://github.com/ofono/ofono); the device runs the UBports `ofono-sailfish` branch | 1.29+git12 | GPL-2.0 |
+| PulseAudio | [pulseaudio/pulseaudio](https://gitlab.freedesktop.org/pulseaudio/pulseaudio) | Ships with UT 24.04 | LGPL-2.1 |
+| repowerd | repowerd as packaged by UBports | Ships with UT 24.04 | See upstream |
+| systemd | [systemd/systemd](https://github.com/systemd/systemd) | Ships with UT 24.04 | LGPL-2.1 |
+| maliit keyboard | [maliit/keyboard](https://github.com/maliit/keyboard) | Ships with UT 24.04 | LGPL-2.1 / GPL-3.0 |
 
-## 2. 内核与设备适配
+## 2. Kernel and device adaptation
 
-| 内容 | 来源 | 版本 / 分支 | 许可证 |
+| Item | Source | Version / branch | License |
 | --- | --- | --- | --- |
-| 内核源码 | [gesangtome/android_kernel_nubia_sm8150](https://github.com/gesangtome/android_kernel_nubia_sm8150)（现重定向至 `meilimaoxyn`） | `lineage-17.1`，Linux 4.14.180 | GPL-2.0 |
-| 设备树（参考） | [gesangtome/android_device_nubia_nx627j](https://github.com/gesangtome/android_device_nubia_nx627j) | `lineage-17.1` | 以仓库为准（通常 Apache-2.0） |
-| 同 SoC 参考实现 | [RyanAM/oneplus-seven-halium-10.0](https://gitlab.com/RyanAM/oneplus-seven-halium-10.0) | `halium-10` | 以仓库为准 |
-| 原厂内核源码（参考 dtsi） | 中兴/努比亚 Android 9 内核发布包 | — | GPL-2.0 |
-| Android 11 固件 | 努比亚官方 `NX627J-update-V3.21.zip`（**不入库**） | V3.21 / 2022-02 补丁 | 厂商专有 |
-| 分区 / boot / dtb dump | 从**本项目自己的设备**经 EDL 导出（`backup/`、`firmware/`，**不入库**） | Android 11 | 厂商专有，仅限自用 |
-| vendor 二进制（HAL、相机、音频、WiFi/BT 固件） | 设备自身 `/vendor`、`/vendor/firmware_mnt`（**不入库**） | Android 11 | 厂商专有 |
+| Kernel source | [gesangtome/android_kernel_nubia_sm8150](https://github.com/gesangtome/android_kernel_nubia_sm8150) (now redirects to `meilimaoxyn`) | `lineage-17.1`, Linux 4.14.180 | GPL-2.0 |
+| Device tree (reference) | [gesangtome/android_device_nubia_nx627j](https://github.com/gesangtome/android_device_nubia_nx627j) | `lineage-17.1` | Per repository (usually Apache-2.0) |
+| Same-SoC reference port | [RyanAM/oneplus-seven-halium-10.0](https://gitlab.com/RyanAM/oneplus-seven-halium-10.0) | `halium-10` | Per repository |
+| Stock kernel source (dtsi reference) | ZTE/nubia Android 9 kernel release package | — | GPL-2.0 |
+| Android 11 firmware | nubia official `NX627J-update-V3.21.zip` (**not in repo**) | V3.21 / 2022-02 patch | Proprietary |
+| Partition / boot / dtb dumps | Exported over EDL from **this project's own device** (`backup/`, `firmware/`, **not in repo**) | Android 11 | Proprietary, personal use only |
+| Vendor binaries (HALs, camera, audio, WiFi/BT firmware) | The device's own `/vendor`, `/vendor/firmware_mnt` (**not in repo**) | Android 11 | Proprietary |
 
-> 仓库中的 `firmware/` 只保留 `*.config`、`*cmdline*.txt` 等文本，镜像与二进制均被 `.gitignore` 排除。
-> 复现者必须从**自己的设备**提取对应文件。
+> The `firmware/` directory in the repository keeps only text files such as `*.config` and `*cmdline*.txt`;
+> images and binaries are excluded by `.gitignore`. Reproducers must extract the corresponding files from
+> **their own device**.
 
-## 3. 工具链
+## 3. Toolchain
 
-| 工具 | 来源 | 许可证 |
+| Tool | Source | License |
 | --- | --- | --- |
-| Lima（macOS 上的 Linux VM） | [lima-vm/lima](https://github.com/lima-vm/lima) | Apache-2.0 |
+| Lima (Linux VM on macOS) | [lima-vm/lima](https://github.com/lima-vm/lima) | Apache-2.0 |
 | bkerler EDL | [bkerler/edl](https://github.com/bkerler/edl) | GPL-3.0 |
-| EDL Loaders | [bkerler/Loaders](https://github.com/bkerler/Loaders) | 见上游 |
-| Android 平台工具（fastboot/adb） | Android SDK Platform Tools | Apache-2.0 |
-| Clang/LLD、GNU binutils | Ubuntu 24.04 归档 | Apache-2.0 with LLVM exceptions / GPL-3.0 |
+| EDL Loaders | [bkerler/Loaders](https://github.com/bkerler/Loaders) | See upstream |
+| Android platform tools (fastboot/adb) | Android SDK Platform Tools | Apache-2.0 |
+| Clang/LLD, GNU binutils | Ubuntu 24.04 archive | Apache-2.0 with LLVM exceptions / GPL-3.0 |
 
-`ubuntu-touch-port/tools/edl-code/` 与 `tools/lima/` 默认不入库，按需自行获取（见 README“复现概览”）。
+`ubuntu-touch-port/tools/edl-code/` and `tools/lima/` are not tracked by default; fetch them yourself as
+described in the README "Reproduction overview".
 
-## 4. 应用与数据
+## 4. Applications and data
 
-| 内容 | 来源 | 许可证 / 说明 |
+| Item | Source | License / notes |
 | --- | --- | --- |
-| 声轨（musicdl-web） | 基于 [CharlesPikachu/musicdl](https://github.com/CharlesPikachu/musicdl) | **PolyForm Noncommercial 1.0.0**，仅限非商业用途；再分发需附带许可证文本与 Required Notice |
-| 音乐源 | 网易云、酷我、QQ、咪咕等公开接口，经 musicdl 访问 | 内容版权归各平台；仅限个人学习研究，遵守平台条款 |
-| 小说阅读器 | 本项目自写（QML + Python 标准库） | MIT |
-| legado 书源 | [tickmao/Novel](https://github.com/tickmao/Novel) `sources/legado/full.json` | MIT；书源指向的站点内容版权归各站点 |
-| 正文净化规则 | [legado.aoaostar.com](https://legado.aoaostar.com/) 等第三方整理 | 未随仓库分发；导入规则的使用风险由使用者承担 |
-| 互传 UT 端 / 鸿蒙端 | 本项目自写（QML + Python / ArkTS） | MIT（应用代码）；鸿蒙 SDK 与 DevEco Studio 遵循华为许可 |
-| 录音机 | 本项目自写 | MIT |
-| 应用图标、截图 | 本项目自制 / 真机截屏 | 随项目以 MIT 提供；截图中的第三方界面元素归各自权利人 |
+| Soundtrack (musicdl-web) | Based on [CharlesPikachu/musicdl](https://github.com/CharlesPikachu/musicdl) | **PolyForm Noncommercial 1.0.0**, non-commercial use only; redistribution must include the license text and Required Notice |
+| Music sources | Public endpoints of NetEase Cloud Music, Kuwo, QQ Music, Migu etc., accessed through musicdl | Content copyright belongs to each platform; personal study only, comply with platform terms |
+| Novel Reader | Written for this project (QML + Python standard library) | MIT |
+| legado book sources | [tickmao/Novel](https://github.com/tickmao/Novel) `sources/legado/full.json` | MIT; content on the sites the sources point to belongs to those sites |
+| Body text cleanup rules | Third-party compilations such as [legado.aoaostar.com](https://legado.aoaostar.com/) | Not distributed with the repository; using imported rules is at your own risk |
+| LAN Share UT / HarmonyOS | Written for this project (QML + Python / ArkTS) | MIT (application code); HarmonyOS SDK and DevEco Studio follow Huawei's terms |
+| Recorder | Written for this project | MIT |
+| App icons, screenshots | Made for this project / captured on device | Provided under MIT with the project; third-party UI elements in screenshots belong to their owners |
 
-> 书源、净化规则、音乐直链等均**不随仓库分发**，只在运行时由用户自行导入。
-> 相关应用仅用于技术验证，请勿用于商业用途或大规模抓取。
+> Book sources, cleanup rules and direct music links are **not distributed with the repository**; users import
+> them at runtime. The related apps are for technical validation only — do not use them commercially or for
+> large-scale scraping.
 
-## 5. 本项目原创内容
+## 5. Original content of this project
 
-以下内容由本项目编写，采用 [MIT License](../LICENSE)：
+The following was written for this project and is released under the [MIT License](../LICENSE):
 
-- `ubuntu-touch-port/` 下的设备配置、构建/刷写/备份脚本、补丁脚本与说明；
-- `ubuntu-touch-port/z20-device-scripts/` 下的 systemd 服务与设备脚本
-  （`libz20-operator-name.so` 由其源码 `src/z20-operator-name.c` 编译）；
-- `ubuntu-touch-port/apps/` 与 `click-apps/` 下的应用代码（第三方依赖除外）；
-- `docs/`、`README.md`、`NOTICE` 等文档。
+- device configuration, build/flash/backup scripts, patch scripts and notes under `ubuntu-touch-port/`;
+- systemd services and device scripts under `ubuntu-touch-port/z20-device-scripts/`
+  (`libz20-operator-name.so` is compiled from `src/z20-operator-name.c`);
+- application code under `ubuntu-touch-port/apps/` and `click-apps/` (except third-party dependencies);
+- documentation such as `docs/`, `README.md`, `NOTICE.md`.
 
-例外：`ubuntu-touch-port/patches/` 中针对 qtmir 的补丁及 `nubiascreenmode.*` 是 qtmir
-（GPL-3.0）的衍生作品，按 GPL-3.0 提供；`patches/` 中针对 Linux 内核的补丁按 GPL-2.0 提供。
+Exceptions: the qtmir patches and `nubiascreenmode.*` under `ubuntu-touch-port/patches/` are derivative works
+of qtmir (GPL-3.0) and are provided under GPL-3.0; the Linux kernel patches under `patches/` are provided under
+GPL-2.0.
 
-## 6. 许可证汇总
+## 6. License summary
 
-| 许可证 | 适用部分 |
+| License | Applies to |
 | --- | --- |
-| MIT | 本项目原创脚本、应用、文档 |
-| GPL-3.0 | qtmir 补丁及衍生源码；bkerler/edl（第三方，未入库） |
-| GPL-2.0 | Linux 内核补丁；oFono |
-| Apache-2.0 | Halium 构建工具、Lima、Android 平台工具 |
-| LGPL-2.1 | PulseAudio、systemd、maliit 等 |
-| PolyForm Noncommercial 1.0.0 | musicdl（“声轨”应用的上游依赖） |
-| 厂商专有 | 固件、vendor 二进制、原厂内核发布包（均不入库） |
+| MIT | Original scripts, apps and documentation of this project |
+| GPL-3.0 | qtmir patches and derivative sources; bkerler/edl (third party, not in repo) |
+| GPL-2.0 | Linux kernel patches; oFono |
+| Apache-2.0 | Halium build tools, Lima, Android platform tools |
+| LGPL-2.1 | PulseAudio, systemd, maliit etc. |
+| PolyForm Noncommercial 1.0.0 | musicdl (upstream dependency of the Soundtrack app) |
+| Proprietary | Firmware, vendor binaries, stock kernel release packages (none in repo) |
 
-## 7. 合规说明
+## 7. Compliance notes
 
-1. 本仓库**不包含**努比亚/高通/第三方的专有固件、vendor 二进制、分区镜像与内核源码树；
-   这些内容只存在于本地工作目录并被 `.gitignore` 排除。
-2. 复现者需自行从合法渠道获取原厂固件，并遵守厂商许可与当地法律；因再分发厂商二进制
-   产生的风险由再分发者承担。
-3. musicdl 为 PolyForm Noncommercial 许可，任何商业使用、商业分发均不被允许；
-   “声轨”应用仅作为个人学习用途的衍生使用。
-4. 小说书源、净化规则、音乐接口均指向第三方站点，仓库不存储其内容；使用者需自行确认
-   抓取行为是否符合目标站点条款与著作权法。
-5. 本项目与努比亚、中兴、高通、UBports、Canonical 均无隶属或背书关系。
+1. This repository **does not contain** proprietary nubia/Qualcomm/third-party firmware, vendor binaries,
+   partition images or kernel source trees; these exist only in the local working directory and are excluded by
+   `.gitignore`.
+2. Reproducers must obtain the stock firmware from legitimate channels and comply with vendor licenses and
+   local law; the risk of redistributing vendor binaries lies with the redistributor.
+3. musicdl is licensed under PolyForm Noncommercial; any commercial use or commercial distribution is not
+   permitted. The Soundtrack app is a derivative use for personal study only.
+4. Novel book sources, cleanup rules and music endpoints all point to third-party sites; the repository does not
+   store their content. Users must determine for themselves whether scraping complies with the target site's
+   terms and copyright law.
+5. This project is not affiliated with or endorsed by nubia, ZTE, Qualcomm, UBports or Canonical.
 
-## 8. 主要参考资料
+## 8. Main references
 
-- Halium 文档：<https://docs.halium.org/>
-- Halium 启动流程：<https://docs.halium.org/en/latest/Distribution.html>
-- UBports 移植文档：<https://docs.ubports.com/en/latest/porting/>
-- Mir / qtmir 源码：<https://github.com/MirServer/mir>、<https://gitlab.com/ubports/development/core/qtmir>
-- Android boot image 头格式：<https://source.android.com/docs/core/architecture/partitions/boot-image-header>
-- 高通 EDL / Firehose 协议：bkerler/edl 源码与文档
-- 本项目取证记录：`ubuntu-touch-port/BOOT-CHAIN.md`、`docs/IMPLEMENTATION.md`
+- Halium documentation: <https://docs.halium.org/>
+- Halium boot process: <https://docs.halium.org/en/latest/Distribution.html>
+- UBports porting documentation: <https://docs.ubports.com/en/latest/porting/>
+- Mir / qtmir sources: <https://github.com/MirServer/mir>, <https://gitlab.com/ubports/development/core/qtmir>
+- Android boot image header format: <https://source.android.com/docs/core/architecture/partitions/boot-image-header>
+- Qualcomm EDL / Firehose protocol: bkerler/edl sources and documentation
+- Forensics records of this project: `ubuntu-touch-port/BOOT-CHAIN.md`, `docs/IMPLEMENTATION.md`

@@ -1,7 +1,13 @@
+<div align="right">
+
+[English](NOTICE.md) · **简体中文**
+
+</div>
+
 # NOTICE
 
 本项目（nubia Z20 / NX627J Ubuntu Touch 移植）包含或依赖以下第三方作品。
-完整来源、版本与合规说明见 [docs/SOURCES.md](docs/SOURCES.md)。
+完整来源、版本与合规说明见 [docs/SOURCES.zh-CN.md](docs/SOURCES.zh-CN.md)。
 
 ## 许可证例外
 
