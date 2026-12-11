@@ -1,0 +1,463 @@
+From 8d24847bdb2082af9a71aa1eb1ac71a03caff749 Mon Sep 17 00:00:00 2001
+From: z20 <z20@local>
+Date: Fri, 11 Dec 2026 05:50:18 +0800
+Subject: [PATCH] Z20: nubia dual-panel screen mode with stateful first-apply
+
+---
+ src/platforms/mirserver/CMakeLists.txt        |   3 +-
+ .../mirserver/displayconfigurationpolicy.cpp  |   7 +
+ src/platforms/mirserver/mirserverhooks.cpp    |  14 +-
+ src/platforms/mirserver/nubiascreenmode.cpp   | 269 ++++++++++++++++++
+ src/platforms/mirserver/nubiascreenmode.h     |  44 +++
+ src/platforms/mirserver/screensmodel.cpp      |  15 +-
+ 6 files changed, 340 insertions(+), 12 deletions(-)
+ create mode 100644 src/platforms/mirserver/nubiascreenmode.cpp
+ create mode 100644 src/platforms/mirserver/nubiascreenmode.h
+
+diff --git a/src/platforms/mirserver/CMakeLists.txt b/src/platforms/mirserver/CMakeLists.txt
+index 8f676ce..79cc30b 100644
+--- a/src/platforms/mirserver/CMakeLists.txt
++++ b/src/platforms/mirserver/CMakeLists.txt
+@@ -83,7 +83,7 @@ add_custom_target(MirServer_LTTNG
+ )
+ 
+ if(WITH_CONTENTHUB)
+-    set(CLIPBOARD_SRC clipboard.cpp)
++    set(CLIPBOARD_SRC clipboard.cpp clipboard.h)
+ endif()
+ 
+ # These files will compile without mirserver-dev
+@@ -116,6 +116,7 @@ include_directories(SYSTEM ${MIRSERVER_INCLUDE_DIRS})
+ add_library(qtmirserver-mirserver OBJECT
+     openglcontextfactory.cpp openglcontextfactory.h
+     mircursorimages.cpp
++    nubiascreenmode.cpp nubiascreenmode.h
+     screenscontroller.cpp
+     qtcompositor.cpp
+     displayconfigurationpolicy.cpp
+diff --git a/src/platforms/mirserver/displayconfigurationpolicy.cpp b/src/platforms/mirserver/displayconfigurationpolicy.cpp
+index 6c8ace7..38c4b19 100644
+--- a/src/platforms/mirserver/displayconfigurationpolicy.cpp
++++ b/src/platforms/mirserver/displayconfigurationpolicy.cpp
+@@ -17,6 +17,7 @@
+ // qtmir
+ #include "qtmir/displayconfigurationpolicy.h"
+ #include "qmirserver.h"
++#include "logging.h"
+ 
+ // mir
+ #include <mir/geometry/point.h>
+@@ -25,6 +26,8 @@
+ #include <qglobal.h>
+ #include <QByteArray>
+ 
++#include "nubiascreenmode.h"
++
+ #define ENV_GRID_UNIT_PX "GRID_UNIT_PX"
+ #define DEFAULT_GRID_UNIT_PX 8
+ 
+@@ -70,6 +73,10 @@ void DisplayConfigurationPolicy::apply_to(mg::DisplayConfiguration& conf)
+ 
+     //TODO: scan through saved configurations and select matching one to apply
+ 
++    if (applyNubiaScreenConfiguration(conf, d->m_defaultScale)) {
++        return;
++    }
++
+     // We want to apply a particular display config policy when connecting an external display
+     // to a phone/tablet. We don't have a reliable way to distinguish a phone/tablet display
+     // from a laptop display as yet.
+diff --git a/src/platforms/mirserver/mirserverhooks.cpp b/src/platforms/mirserver/mirserverhooks.cpp
+index b6f6eb9..da01a09 100644
+--- a/src/platforms/mirserver/mirserverhooks.cpp
++++ b/src/platforms/mirserver/mirserverhooks.cpp
+@@ -19,6 +19,7 @@
+ #include "mirserverhooks.h"
+ 
+ #include "mircursorimages.h"
++#include "nubiascreenmode.h"
+ #include "promptsessionlistener.h"
+ #include "screenscontroller.h"
+ #include "logging.h"
+@@ -150,8 +151,17 @@ std::shared_ptr<mir::input::InputDeviceHub> qtmir::MirServerHooks::theInputDevic
+ 
+ QSharedPointer<ScreensController> qtmir::MirServerHooks::createScreensController(std::shared_ptr<ScreensModel> const &screensModel) const
+ {
+-    return QSharedPointer<ScreensController>(
+-        new ScreensController(screensModel, theMirDisplay(), self->m_mirDisplayConfigurationController.lock()));
++    auto displayConfigurationController = self->m_mirDisplayConfigurationController.lock();
++    auto screensController = QSharedPointer<ScreensController>(
++        new ScreensController(screensModel, theMirDisplay(), displayConfigurationController));
++
++    // The Android platform does not apply the display configuration policy at
++    // startup, so push the Nubia single-panel configuration ourselves.
++    if (displayConfigurationController) {
++        applyNubiaScreenConfiguration(*theMirDisplay(), *displayConfigurationController);
++    }
++
++    return screensController;
+ }
+ 
+ void qtmir::MirServerHooks::createInputDeviceObserver()
+diff --git a/src/platforms/mirserver/nubiascreenmode.cpp b/src/platforms/mirserver/nubiascreenmode.cpp
+new file mode 100644
+index 0000000..060754f
+--- /dev/null
++++ b/src/platforms/mirserver/nubiascreenmode.cpp
+@@ -0,0 +1,269 @@
++/*
++ * Nubia Z20 (NX627J) dual-panel display mode support.
++ *
++ * The back panel (720x1520) is exposed by the Android platform as an external
++ * DisplayPort output. When the screen mode is "front" or "back" the other
++ * panel is marked unused so that Lomiri stays in its single-screen phone mode.
++ */
++
++#include "nubiascreenmode.h"
++
++#include <mir/graphics/display.h>
++#include <mir/graphics/display_configuration.h>
++#include <mir/shell/display_configuration_controller.h>
++
++#include <QByteArray>
++#include <QDebug>
++#include <QDir>
++#include <QFile>
++#include <QString>
++
++namespace mg = mir::graphics;
++
++namespace
++{
++
++float defaultScale()
++{
++    constexpr int defaultGridUnit = 8;
++    bool ok;
++    const float gridUnit = qgetenv("GRID_UNIT_PX").toFloat(&ok);
++    return (ok && gridUnit > 0) ? gridUnit / defaultGridUnit : 1.f;
++}
++
++QString nubiaScreenMode()
++{
++    QByteArray envMode = qgetenv("NUBIA_SCREEN_MODE").trimmed().toLower();
++    if (!envMode.isEmpty()) {
++        return QString::fromLatin1(envMode);
++    }
++
++    QString modeFile = QString::fromLocal8Bit(qgetenv("NUBIA_SCREEN_MODE_FILE"));
++    if (modeFile.isEmpty()) {
++        modeFile = QDir::homePath() + QStringLiteral("/.config/nubia-screen-mode");
++    }
++
++    QFile file(modeFile);
++    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
++        return QString::fromUtf8(file.readAll()).trimmed().toLower();
++    }
++
++    return QStringLiteral("auto");
++}
++
++bool isPanelOutput(mg::DisplayConfigurationOutput const& output)
++{
++    return output.type == mg::DisplayConfigurationOutputType::lvds ||
++           output.type == mg::DisplayConfigurationOutputType::dsi;
++}
++
++int outputWidth(mg::DisplayConfigurationOutput const& output)
++{
++    if (output.modes.empty() || output.current_mode_index >= output.modes.size()) {
++        return 0;
++    }
++    return output.modes[output.current_mode_index].size.width.as_int();
++}
++
++// 启动后第一次必须显式下发一次显示配置，否则 greeter 首帧可能是黑屏。
++bool g_firstApplyDone = false;
++
++} // namespace
++
++int qtmir::applyNubiaScreenConfiguration(mg::DisplayConfiguration& conf, float defaultScale)
++{
++    const QString mode = nubiaScreenMode();
++    if (mode != QLatin1String("front") && mode != QLatin1String("back")) {
++        return 0;
++    }
++
++    // Pick the front panel (main DSI/LVDS panel) and the back panel (the other
++    // connected output; if it is a DSI panel too, the smaller one). Only
++    // identifiers are kept: for_each_output may hand out references to
++    // temporary objects, so pointers must not be kept across passes.
++    int frontPanelId = -1;
++    int backPanelId = -1;
++    int frontWidth = 0;
++    int backWidth = 0;
++
++    conf.for_each_output(
++        [&](const mg::DisplayConfigurationOutput &output)
++        {
++            if (!output.connected) {
++                return;
++            }
++            if (isPanelOutput(output)) {
++                const int width = outputWidth(output);
++                if (frontPanelId < 0 || width > frontWidth) {
++                    frontPanelId = output.id.as_value();
++                    frontWidth = width;
++                }
++            } else if (backPanelId < 0) {
++                backPanelId = output.id.as_value();
++                backWidth = outputWidth(output);
++            }
++        });
++
++    if (backPanelId < 0) {
++        conf.for_each_output(
++            [&](const mg::DisplayConfigurationOutput &output)
++            {
++                if (!output.connected || !isPanelOutput(output) || output.id.as_value() == frontPanelId) {
++                    return;
++                }
++                const int width = outputWidth(output);
++                if (backPanelId < 0 || width < backWidth) {
++                    backPanelId = output.id.as_value();
++                    backWidth = width;
++                }
++            });
++    }
++
++    // Both panels have to be present; otherwise leave the configuration alone
++    // so we never disable the only screen.
++    if (frontPanelId < 0 || backPanelId < 0) {
++        qWarning() << "Nubia screen mode" << mode << "requested but only one panel is present";
++        return 0;
++    }
++
++    qWarning() << "Nubia screen mode:" << mode
++               << "front panel:" << frontPanelId
++               << "back panel:" << backPanelId;
++
++    int nextTopLeftPosition = 0;
++    const bool onlyFront = mode == QLatin1String("front");
++    const bool onlyBack = mode == QLatin1String("back");
++
++    // Idempotency guard: leave the configuration untouched when it already
++    // matches the requested mode. Every Mir client connection re-runs this
++    // policy; re-applying an identical configuration makes Mir recreate the
++    // renderer and display buffers, which freezes the shell.
++    bool alreadyApplied = true;
++    conf.for_each_output(
++        [&](const mg::DisplayConfigurationOutput &output)
++        {
++            if (!output.connected) {
++                return;
++            }
++            const bool isFront = output.id.as_value() == frontPanelId;
++            const bool isBack = output.id.as_value() == backPanelId;
++            if (onlyFront) {
++                if (isBack && (output.used || output.power_mode != mir_power_mode_off)) {
++                    alreadyApplied = false;
++                }
++                if (isFront && (!output.used || output.power_mode != mir_power_mode_on
++                                || output.form_factor != mir_form_factor_phone)) {
++                    alreadyApplied = false;
++                }
++            } else if (onlyBack) {
++                if (isFront && (output.used || output.power_mode != mir_power_mode_off)) {
++                    alreadyApplied = false;
++                }
++                if (isBack && (!output.used || output.power_mode != mir_power_mode_on
++                               || output.form_factor != mir_form_factor_phone)) {
++                    alreadyApplied = false;
++                }
++            }
++        });
++    if (alreadyApplied) {
++        // 2 = 已是目标状态且未修改 conf，调用方不得再下发配置
++        return 2;
++    }
++
++    conf.for_each_output(
++        [&](mg::UserDisplayConfigurationOutput &output)
++        {
++            if (!output.connected) {
++                return;
++            }
++
++            const bool isFrontPanel = output.id.as_value() == frontPanelId;
++            const bool isBackPanel = output.id.as_value() == backPanelId;
++
++            if (onlyFront && isBackPanel) {
++                output.used = false;
++                output.power_mode = mir_power_mode_off;
++                return;
++            }
++            if (onlyBack && isFrontPanel) {
++                output.used = false;
++                output.power_mode = mir_power_mode_off;
++                return;
++            }
++            if (onlyBack && isBackPanel) {
++                const int currentBackWidth = (output.modes.empty() || output.current_mode_index >= output.modes.size())
++                    ? 0
++                    : output.modes[output.current_mode_index].size.width.as_int();
++                output.used = true;
++                output.power_mode = mir_power_mode_on;
++                output.form_factor = mir_form_factor_phone;
++                output.scale = (frontWidth > 0 && currentBackWidth > 0)
++                    ? defaultScale * static_cast<float>(currentBackWidth) / static_cast<float>(frontWidth)
++                    : defaultScale;
++                output.top_left = mir::geometry::Point{nextTopLeftPosition, 0};
++                nextTopLeftPosition += output.extents().size.width.as_int();
++                return;
++            }
++            if (onlyFront && isFrontPanel) {
++                output.used = true;
++                output.power_mode = mir_power_mode_on;
++                output.form_factor = mir_form_factor_phone;
++                output.scale = defaultScale;
++                output.top_left = mir::geometry::Point{nextTopLeftPosition, 0};
++                nextTopLeftPosition += output.extents().size.width.as_int();
++            }
++        });
++
++    conf.for_each_output(
++        [&](const mg::DisplayConfigurationOutput &output)
++        {
++            if (!output.connected) {
++                return;
++            }
++            const int width = (output.modes.empty() || output.current_mode_index >= output.modes.size())
++                ? 0 : output.modes[output.current_mode_index].size.width.as_int();
++            qWarning() << "Nubia output" << output.id.as_value()
++                       << "type" << static_cast<int>(output.type)
++                       << "used" << output.used << "width" << width
++                       << "scale" << output.scale;
++        });
++
++    // 1 = conf 已按目标模式修改，调用方应下发
++    return 1;
++}
++
++void qtmir::applyNubiaScreenConfiguration(mg::Display& display,
++                                          mir::shell::DisplayConfigurationController& controller)
++{
++    if (nubiaScreenMode() != QLatin1String("front") && nubiaScreenMode() != QLatin1String("back")) {
++        return;
++    }
++
++    auto conf = display.configuration();
++    const int result = applyNubiaScreenConfiguration(*conf, defaultScale());
++
++    if (!g_firstApplyDone) {
++        // 启动后第一次无条件下发，避免“看起来已一致”导致跳过而下发未生效（首帧黑屏）
++        if (!conf->valid()) {
++            qWarning() << "Nubia display configuration is not valid, keeping the default one";
++            return;
++        }
++        controller.set_base_configuration(std::move(conf));
++        g_firstApplyDone = true;
++        qWarning() << "Nubia display configuration applied at session start (first)";
++        return;
++    }
++
++    // 后续仅在确有差异（返回 1）时下发；0/2 表示未修改，下发会重建渲染器导致黑帧
++    if (result != 1) {
++        return;
++    }
++
++    if (!conf->valid()) {
++        qWarning() << "Nubia display configuration is not valid, keeping the default one";
++        return;
++    }
++
++    controller.set_base_configuration(std::move(conf));
++    qWarning() << "Nubia display configuration applied at session start";
++}
+diff --git a/src/platforms/mirserver/nubiascreenmode.h b/src/platforms/mirserver/nubiascreenmode.h
+new file mode 100644
+index 0000000..4509b4f
+--- /dev/null
++++ b/src/platforms/mirserver/nubiascreenmode.h
+@@ -0,0 +1,44 @@
++/*
++ * Nubia Z20 (NX627J) dual-panel display mode support.
++ *
++ * The device has two panels: the main front panel (DSI-1, 1080x2340) and a
++ * secondary back panel (720x1520, exposed by the Android platform as an
++ * external DisplayPort output). Lomiri treats any additional used output as a
++ * convergence/external monitor, so only one panel may be used at a time.
++ */
++
++#ifndef QTMIR_NUBIASCREENMODE_H
++#define QTMIR_NUBIASCREENMODE_H
++
++namespace mir
++{
++namespace graphics
++{
++class Display;
++class DisplayConfiguration;
++}
++namespace shell
++{
++class DisplayConfigurationController;
++}
++}
++
++namespace qtmir
++{
++
++// Applies the configured Nubia screen mode ("front" or "back") to conf.
++// Returns:
++//   0 - not applicable (mode is neither front nor back, or only one panel present)
++//   1 - conf was modified and must be pushed to the display
++//   2 - conf already matches the requested mode and was NOT modified
++// Callers must treat every non-zero value as "handled" (skip the default
++// external-monitor policy), but must only push the configuration on 1.
++int applyNubiaScreenConfiguration(mir::graphics::DisplayConfiguration& conf, float defaultScale);
++
++// Applies the configured Nubia screen mode to a running display at session start.
++void applyNubiaScreenConfiguration(mir::graphics::Display& display,
++                                   mir::shell::DisplayConfigurationController& controller);
++
++}
++
++#endif // QTMIR_NUBIASCREENMODE_H
+diff --git a/src/platforms/mirserver/screensmodel.cpp b/src/platforms/mirserver/screensmodel.cpp
+index b03d6b9..eb5ba89 100644
+--- a/src/platforms/mirserver/screensmodel.cpp
++++ b/src/platforms/mirserver/screensmodel.cpp
+@@ -128,7 +128,10 @@ void ScreensModel::updateInternal()
+ 
+     displayConfig->for_each_output(
+         [this, &oldScreenList, &newScreenList, &windowMoveList](const mg::DisplayConfigurationOutput &output) {
+-            if (output.connected) {
++            // Connected but unused outputs (e.g. the inactive Nubia Z20 panel)
++            // must not be exposed as QScreens: Lomiri would otherwise switch to
++            // its convergence/desktop mode just because more than one screen exists.
++            if (output.connected && output.used) {
+                 PlatformScreen *screen = findScreenWithId(oldScreenList, output.id);
+                 if (screen) { // we've already set up this display before
+ 
+@@ -161,15 +164,9 @@ void ScreensModel::updateInternal()
+                     m_screenList.append(screen);
+                 }
+ 
+-                if (!output.used) {
+-                    Q_FOREACH (ScreenPlatformWindow* window, screen->windows()) {
+-                        if (window->window() && window->isExposed()) {
+-                            window->window()->hide();
+-                        }
+-                    }
+-                }
+             } else {
+-                qCDebug(QTMIR_SCREENS) << "Output with ID" << output.id.as_value() << "is not used and connected.";
++                qCDebug(QTMIR_SCREENS) << "Output with ID" << output.id.as_value()
++                                       << (output.connected ? "is connected but not used, skipping" : "is not connected");
+             }
+         }
+     );
+-- 
+2.43.0
+

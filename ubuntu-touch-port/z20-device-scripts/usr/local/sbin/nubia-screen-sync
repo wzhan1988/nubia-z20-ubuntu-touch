@@ -1,0 +1,51 @@
+#!/bin/bash
+# Watch the phablet user's GSettings key com.nubia.screen mode and apply it.
+set -u
+
+PHABLET=phablet
+PUID=$(id -u "$PHABLET")
+export XDG_RUNTIME_DIR="/run/user/$PUID"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PUID/bus"
+
+MODE_FILE="/home/$PHABLET/.config/nubia-screen-mode"
+APPLY=/usr/local/sbin/nubia-screen-apply
+
+gsettings_user() {
+    su - "$PHABLET" -c \
+        "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings $*"
+}
+
+get_mode() {
+    gsettings_user get com.nubia.screen mode 2>/dev/null | tr -d "'"
+}
+
+set_mode() {
+    gsettings_user set com.nubia.screen mode "'$1'" 2>/dev/null || true
+}
+
+file_mode=$(cat "$MODE_FILE" 2>/dev/null || echo front)
+case "$file_mode" in front|back) ;; *) file_mode=front ;; esac
+
+gmode=$(get_mode)
+case "$gmode" in
+    front|back) ;;
+    *) set_mode "$file_mode"; gmode=$file_mode ;;
+esac
+
+# At boot the session already used the mode file; only reconcile if they differ.
+if [ "$gmode" != "$file_mode" ]; then
+    "$APPLY" "$gmode"
+else
+    "$APPLY" --lights-only "$gmode"
+fi
+
+while true; do
+    gsettings_user monitor com.nubia.screen mode 2>/dev/null |
+    while IFS= read -r line; do
+        mode=$(printf '%s' "$line" | sed -n "s/.*: '\([a-z]*\)'.*/\1/p")
+        case "$mode" in
+            front|back) "$APPLY" "$mode" ;;
+        esac
+    done
+    sleep 2
+done

@@ -1,0 +1,16 @@
+[Unit]
+Description=Z20: mount 111G userdata partition and relocate /home
+DefaultDependencies=no
+ConditionPathExists=/dev/sda13
+After=systemd-udevd.service
+Before=sysinit.target
+Before=mount-android-partitions.service lxc-android-config.service lxc.service lightdm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/z20-userdata-setup.sh
+TimeoutStartSec=120
+
+[Install]
+WantedBy=sysinit.target

@@ -1,14 +1,14 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=音乐下载器
-Comment=musicdl 播放器
+Name=声轨
+Comment=声轨 · 音乐播放器
 Icon=musicdl.png
 Terminal=false
 Exec=/bin/sh /opt/click.ubuntu.com/com.example.musicdl/current/launcher.sh
 X-Ubuntu-Touch=true
 X-Lomiri-Touch=true
 X-Lomiri-Single-Instance=true
-X-Ubuntu-Splash-Color=#0e1116
-X-Ubuntu-Splash-Show-Header=true
-Keywords=music;musicdl;player;音乐;播放器;
+X-Ubuntu-Splash-Color=#eef6fb
+X-Ubuntu-Splash-Show-Header=false
+Keywords=music;musicdl;player;音乐;播放器;声轨;

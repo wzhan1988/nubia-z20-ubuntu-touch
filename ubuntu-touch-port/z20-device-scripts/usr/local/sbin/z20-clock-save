@@ -1,0 +1,7 @@
+#!/bin/sh
+# Z20 保存当前系统时间，供下次开机器件无 RTC 写权限时恢复
+set -e
+mkdir -p /var/lib/z20
+t=$(date +%s)
+printf '%s\n' "$t" > /var/lib/z20/last-clock.tmp
+mv /var/lib/z20/last-clock.tmp /var/lib/z20/last-clock

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=录音机
+Comment=使用内置麦克风录音
+Icon=recorder.png
+Terminal=false
+Exec=/bin/sh /opt/click.ubuntu.com/com.example.recorder/current/launcher.sh
+X-Ubuntu-Touch=true
+X-Lomiri-Touch=true
+X-Lomiri-Single-Instance=true
+X-Ubuntu-Splash-Color=#f5f6f8
+X-Ubuntu-Splash-Show-Header=true
+Keywords=record;recorder;audio;mic;录音;麦克风;

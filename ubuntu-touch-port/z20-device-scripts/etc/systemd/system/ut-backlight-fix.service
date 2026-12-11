@@ -1,0 +1,11 @@
+[Unit]
+Description=Hide /sys/class/backlight from repowerd; keep panel bind copies for nubia scripts
+Before=repowerd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'mkdir -p /run/ut-emptybl /run/nubia/backlight/panel0 /run/nubia/backlight/panel1; mountpoint -q /run/nubia/backlight/panel0 || mount --bind /sys/class/backlight/panel0-backlight /run/nubia/backlight/panel0; mountpoint -q /run/nubia/backlight/panel1 || mount --bind /sys/class/backlight/panel1-backlight /run/nubia/backlight/panel1; mountpoint -q /sys/class/backlight || mount -t tmpfs -o mode=755 ut-nobacklight /sys/class/backlight; ln -sfn /run/nubia/backlight/panel0 /sys/class/backlight/panel0-backlight'
+
+[Install]
+WantedBy=multi-user.target

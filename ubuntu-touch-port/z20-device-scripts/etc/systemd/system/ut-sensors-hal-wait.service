@@ -1,0 +1,9 @@
+[Unit]
+Description=Wait for Android Sensors HAL
+After=lxc-android-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "while ! /usr/bin/timeout 2 /usr/bin/lxc-attach -n android -- /system/bin/lshal wait android.hardware.sensors@2.0::ISensors/default >/dev/null 2>&1; do /bin/sleep 1; done"
+TimeoutStartSec=90
+RemainAfterExit=yes

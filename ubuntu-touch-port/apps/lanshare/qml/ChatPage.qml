@@ -1,4 +1,5 @@
 import QtQuick 2.12
+import QtQuick 2.12 as QQ
 import Lomiri.Components 1.3
 
 /* 会话页：消息流（文本 / 图片 / 文件）+ 输入栏 + 图片全屏预览 */
@@ -83,6 +84,47 @@ Item {
     property string previewSource: ""
     property string previewName: ""
 
+    // 长按菜单 / 文字选择状态
+    property int menuSeq: -1
+    property string menuText: ""
+    property string menuPath: ""
+    property bool menuIsText: false
+    property int selectSeq: -1
+
+    function openMenu(seq, text, path, isText) {
+        chat.menuSeq = seq
+        chat.menuText = text || ""
+        chat.menuPath = path || ""
+        chat.menuIsText = isText
+    }
+
+    function closeMenu() {
+        chat.menuSeq = -1
+    }
+
+    function copyAll() {
+        if (chat.menuText.length === 0) return
+        clipHelper.put(chat.menuText)
+        chat.closeMenu()
+        chat.app.showToast("已复制")
+    }
+
+    function copyPath() {
+        if (chat.menuPath.length === 0) return
+        clipHelper.put(chat.menuPath)
+        chat.closeMenu()
+        chat.app.showToast("已复制路径")
+    }
+
+    function startSelect() {
+        chat.selectSeq = chat.menuSeq
+        chat.closeMenu()
+    }
+
+    function endSelect() {
+        chat.selectSeq = -1
+    }
+
     Item {
         id: listArea
         anchors.left: parent.left
@@ -128,17 +170,49 @@ Item {
                             border.color: model.dir === "out" ? "transparent" : chat.app.clr.line
                             border.width: model.dir === "out" ? 0 : 1
 
-                            Text {
+                            // 本机 Qt 的 Text 没有 selectByMouse，用只读 TextEdit 才能拖选
+                            QQ.TextEdit {
                                 id: txt
                                 x: units.dp(13)
                                 y: units.dp(8)
                                 text: model.text
+                                readOnly: true
+                                selectByMouse: chat.selectSeq === model.seq
+                                enabled: chat.selectSeq === model.seq
+                                activeFocusOnPress: false
                                 color: model.dir === "out" ? "white" : chat.app.clr.text
                                 font.family: "Ubuntu"
                                 font.pixelSize: units.dp(15)
-                                lineHeight: 1.28
-                                wrapMode: Text.Wrap
-                                width: Math.min(implicitWidth, chat.maxBubble)
+                                wrapMode: TextEdit.Wrap
+                                padding: 0
+                                width: Math.min(chat.maxBubble, txtMetrics.width + units.dp(4))
+                                height: Math.max(contentHeight, units.dp(20))
+                            }
+
+                            TextMetrics {
+                                id: txtMetrics
+                                font: txt.font
+                                text: model.text
+                            }
+
+                            TapHandler {
+                                acceptedButtons: Qt.LeftButton
+                                longPressThreshold: 0.45
+                                enabled: chat.selectSeq !== model.seq
+                                onLongPressed: chat.openMenu(model.seq, model.text, "", true)
+                            }
+
+                            Connections {
+                                target: chat
+                                onSelectSeqChanged: {
+                                    if (chat.selectSeq === model.seq) {
+                                        // 等 enabled/selectByMouse 生效后再全选，否则选中为空
+                                        Qt.callLater(function() {
+                                            txt.selectAll()
+                                            txt.forceActiveFocus()
+                                        })
+                                    }
+                                }
                             }
                         }
 
@@ -165,7 +239,7 @@ Item {
                                 id: pic
                                 anchors.fill: parent
                                 anchors.margins: units.dp(3)
-                                source: chat.fileUrl(model.fpath)
+                                source: chat.isImage(model) ? chat.fileUrl(model.fpath) : ""
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                                 sourceSize.width: 760
@@ -242,6 +316,61 @@ Item {
                                 onClicked: {
                                     if (model.dir === "in") chat.app.openFile(model.mid)
                                 }
+                                onPressAndHold: chat.openMenu(model.seq, "", model.fpath, false)
+                            }
+                        }
+
+                        Item { width: units.dp(12); height: 1 }
+                    }
+
+                    // ---------- 选择工具条
+                    Row {
+                        visible: chat.selectSeq === model.seq
+                        width: parent.width
+                        layoutDirection: model.dir === "out" ? Qt.RightToLeft : Qt.LeftToRight
+                        spacing: units.dp(8)
+
+                        Item { width: units.dp(12); height: 1 }
+
+                        Rectangle {
+                            width: units.dp(86); height: units.dp(30)
+                            radius: units.dp(15)
+                            color: chat.app.clr.brand
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "复制选中"
+                                color: "white"
+                                font.pixelSize: units.dp(12)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    if (!txt.selectedText) {
+                                        chat.app.showToast("先拖动选择要复制的文字")
+                                        return
+                                    }
+                                    txt.copy()
+                                    chat.app.showToast("已复制")
+                                    chat.endSelect()
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: units.dp(56); height: units.dp(30)
+                            radius: units.dp(15)
+                            color: "#efebf0"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "取消"
+                                color: chat.app.clr.text
+                                font.pixelSize: units.dp(12)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: chat.endSelect()
                             }
                         }
 
@@ -309,6 +438,141 @@ Item {
     BrowseDialog {
         id: browse
         app: chat.app
+    }
+
+    // ---------------- 长按菜单
+    Rectangle {
+        id: sheet
+        anchors.fill: parent
+        visible: chat.menuSeq >= 0
+        color: "#66000000"
+        z: 45
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: chat.closeMenu()
+        }
+
+        Rectangle {
+            id: sheetCard
+            width: parent.width - units.dp(48)
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: units.dp(96)
+            height: sheetCol.height
+            radius: units.dp(14)
+            color: "#ffffff"
+            clip: true
+
+            MouseArea { anchors.fill: parent }   // 挡住背景点击
+
+            Column {
+                id: sheetCol
+                width: parent.width
+
+                Item {
+                    visible: chat.menuIsText
+                    width: parent.width
+                    height: units.dp(50)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "复制全文"
+                        color: chat.app.clr.text
+                        font.pixelSize: units.dp(15)
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width - units.dp(28)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        height: 1
+                        color: "#efebf0"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: chat.copyAll()
+                    }
+                }
+
+                Item {
+                    visible: chat.menuIsText
+                    width: parent.width
+                    height: units.dp(50)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "选择文字"
+                        color: chat.app.clr.text
+                        font.pixelSize: units.dp(15)
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width - units.dp(28)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        height: 1
+                        color: "#efebf0"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: chat.startSelect()
+                    }
+                }
+
+                Item {
+                    visible: !chat.menuIsText
+                    width: parent.width
+                    height: units.dp(50)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "复制文件路径"
+                        color: chat.app.clr.text
+                        font.pixelSize: units.dp(15)
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width - units.dp(28)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        height: 1
+                        color: "#efebf0"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: chat.copyPath()
+                    }
+                }
+
+                Item {
+                    width: parent.width
+                    height: units.dp(50)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "取消"
+                        color: chat.app.clr.text
+                        font.pixelSize: units.dp(15)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: chat.closeMenu()
+                    }
+                }
+            }
+        }
+    }
+
+    // 剪贴板中转：只有 TextEdit 能通过 selectAll()+copy() 写入系统剪贴板
+    QQ.TextEdit {
+        id: clipHelper
+        width: 1
+        height: 1
+        opacity: 0
+        enabled: false
+        readOnly: true
+
+        function put(s) {
+            clipHelper.text = s
+            clipHelper.selectAll()
+            clipHelper.copy()
+            clipHelper.deselect()
+            clipHelper.text = ""
+        }
     }
 
     // 图片全屏预览

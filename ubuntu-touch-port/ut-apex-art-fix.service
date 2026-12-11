@@ -1,0 +1,13 @@
+[Unit]
+Description=Bind com.android.art.release APEX over empty com.android.art (watchdog)
+After=lxc-android-config.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ut-apex-art-fix
+Restart=always
+RestartSec=2
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

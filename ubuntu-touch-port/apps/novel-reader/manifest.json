@@ -1,0 +1,29 @@
+{
+    "architecture": "arm64",
+    "description": "本地 TXT 小说阅读器 + 网络书源：书架 / 目录 / 分页正文，支持本地导入自动分章、legado 书源导入、在线搜书、阅读进度记忆、字号与夜间模式。",
+    "framework": "ubuntu-touch-24.04-2.x",
+    "hooks": {
+        "novel": {
+            "desktop": "novel.desktop"
+        }
+    },
+    "icon": "novel.png",
+    "installed-size": "48",
+    "keywords": [
+        "novel",
+        "reader",
+        "txt",
+        "book",
+        "小说",
+        "阅读",
+        "书源"
+    ],
+    "maintainer": "Your Name <you@example.com>",
+    "name": "com.example.novel",
+    "policy_groups": [
+        "networking"
+    ],
+    "summary": "支持书源搜索的 TXT 小说阅读器",
+    "title": "小说阅读器",
+    "version": "1.0.0"
+}

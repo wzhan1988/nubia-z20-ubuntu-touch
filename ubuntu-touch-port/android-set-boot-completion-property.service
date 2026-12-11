@@ -1,0 +1,16 @@
+[Unit]
+Description=Set boot completion property in Android container
+After=z20-boot-watchdog.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Android 容器由 z20-boot-watchdog 延迟启动，先等容器 RUNNING 且 property service 可访问再设置属性。
+# 原厂单元的 Requisite=display-manager.service 必须去掉：看门狗会重启 lightdm，导致本单元被连带 TERM。
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 150); do lxc-info -n android -s 2>/dev/null | grep -q RUNNING && lxc-attach -n android -- /system/bin/getprop init.svc.bootanim >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/setprop dev.bootcomplete 1
+ExecStart=/usr/bin/setprop sys.boot_completed 1
+ExecStart=/usr/bin/setprop init.svc.bootanim stopped
+
+[Install]
+WantedBy=multi-user.target

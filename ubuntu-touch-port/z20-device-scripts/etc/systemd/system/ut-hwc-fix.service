@@ -1,0 +1,13 @@
+[Unit]
+Description=Load Android SELinux policy and align HWC composer version
+After=lxc-android-config.service
+Before=lightdm.service
+Requires=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ut-hwc-fix.sh
+
+[Install]
+WantedBy=multi-user.target

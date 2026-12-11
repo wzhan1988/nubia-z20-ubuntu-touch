@@ -26,7 +26,7 @@ from flask import (Flask, request, Response, jsonify, send_from_directory,
 
 from musicdl import musicdl
 
-from library import Library
+from library import Library, song_key
 
 
 # ---------------------------------------------------------------------------
@@ -48,13 +48,16 @@ os.makedirs(WORK_DIR, exist_ok=True)
 SUPPORTED_SOURCES = {
     'MiguMusicClient':    {'label': '咪咕音乐', 'short': 'Migu',    'default': True},
     'NeteaseMusicClient': {'label': '网易云音乐', 'short': 'Netease', 'default': False},
-    'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': False},
+    'KuwoMusicClient':    {'label': '酷我音乐', 'short': 'Kuwo',    'default': True},
     'QQMusicClient':      {'label': 'QQ音乐',   'short': 'QQ',      'default': False},
 }
 SOURCE_ORDER = ['MiguMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'QQMusicClient']
 
 SEARCH_SIZE_PER_SOURCE = 8       # how many tracks to try to resolve per source
-PER_SOURCE_TIMEOUT = 35          # seconds before a hanging source is abandoned
+# 每首歌解析要连续发多次请求（搜索页 -> listen-url -> 试听链接验证 -> 歌词），
+# 设备走移动 IPv6 到音源时单次请求可达 5s+，8 首在 35s 内只能解析出 1~2 首，
+# 表现为"零星搜到"。放宽到 90s，让慢网络下也能把一页解析完。
+PER_SOURCE_TIMEOUT = 90          # seconds before a hanging source is abandoned
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
@@ -149,6 +152,7 @@ def _track_payload(song_info, token):
         'cover_url': s(song_info.cover_url),
         'has_lyric': bool(getattr(song_info, 'lyric', None)),
         'lossless': ext in {'flac', 'wav', 'ape', 'alac'},
+        'downloaded': LIB.find_download(s(song_info.song_name), s(song_info.singers)) is not None,
         'local': False,
         'path': '',
     }
@@ -301,6 +305,9 @@ def _drain(buckets, cursors, source, seen, lock, emit):
 # ---------------------------------------------------------------------------
 DOWNLOADS = {}
 DL_LOCK = threading.Lock()
+# 正在下载的曲目（歌名+艺人 -> download_id），防止重复点按并发下载同一首
+ACTIVE_DL = {}
+ACTIVE_LOCK = threading.Lock()
 
 
 def _safe_name(name):
@@ -308,7 +315,16 @@ def _safe_name(name):
     return name[:120] or 'track'
 
 
-def run_download(download_id, token):
+def run_download(download_id, token, key=None):
+    try:
+        _run_download(download_id, token)
+    finally:
+        with ACTIVE_LOCK:
+            if ACTIVE_DL.get(key) == download_id:
+                ACTIVE_DL.pop(key, None)
+
+
+def _run_download(download_id, token):
     entry = REGISTRY.get(token)
     if not entry:
         _set_dl(download_id, status='error', message='曲目已过期，请重新搜索')
@@ -488,25 +504,52 @@ def _resolve_audio(token):
 #   不在这里做缓存：实测 10MB 要下 40~60s，用户点歌等不起；而且守护进程本来就
 #   不会被挂起，它自己边拉边播既即时又能后台续播。
 # ---------------------------------------------------------------------------
-@app.route('/api/prepare/<token>')
-def api_prepare(token):
+def _prepared_item(token):
+    '''解析曲目的播放地址（本地文件或远端 URL + 请求头），不可用时返回 None。'''
     local = LIB.local_path(token)
     if local:
-        return jsonify({'state': 'ok', 'uri': Path(local).as_uri(), 'local': True})
+        return {'uri': Path(local).as_uri(), 'headers': {},
+                'local': True, 'remote': False}
 
     src = _resolve_audio(token)
     if not src:
-        return jsonify({'state': 'error', 'message': '曲目已过期，请重新搜索'}), 404
-    url, headers, _cookies, ext = src
+        return None
+    url, headers, _cookies, _ext = src
     if not isinstance(url, str) or not url.startswith('http'):
-        return jsonify({'state': 'error', 'message': '该曲目没有可用的音频地址'}), 404
+        return None
 
     # 只透传字符串头，cookie 不走（musicdl 这些源目前都用 UA 就够）
     keep = {k: str(v) for k, v in (headers or {}).items()
             if isinstance(k, str) and isinstance(v, (str, int))
             and k.lower() in ('user-agent', 'referer', 'origin', 'cookie')}
-    return jsonify({'state': 'ok', 'uri': url, 'headers': keep,
-                    'remote': True, 'ext': ext})
+    return {'uri': url, 'headers': keep, 'local': False, 'remote': True}
+
+
+@app.route('/api/prepare/<token>')
+def api_prepare(token):
+    item = _prepared_item(token)
+    if not item:
+        return jsonify({'state': 'error', 'message': '曲目已过期，请重新搜索'}), 404
+    return jsonify(dict(item, state='ok'))
+
+
+@app.route('/api/prepare_batch', methods=['POST'])
+def api_prepare_batch():
+    '''一次性解析整条播放列表，供播放守护进程在后台自动切歌。'''
+    data = request.get_json(force=True, silent=True) or {}
+    tokens = data.get('tokens') or []
+    items = []
+    seen = set()
+    for token in tokens:
+        token = str(token or '')
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        item = _prepared_item(token)
+        if item:
+            item['token'] = token
+            items.append(item)
+    return jsonify({'items': items})
 
 
 @app.route('/api/stream/<token>')
@@ -715,10 +758,29 @@ def api_download():
     entry = REGISTRY.get(token)
     if not entry:
         return jsonify({'error': '曲目已过期，请重新搜索'}), 404
-    download_id = uuid.uuid4().hex[:16]
-    _set_dl(download_id, status='starting', downloaded=0, total=0,
-            name=str(entry['song_info'].song_name))
-    threading.Thread(target=run_download, args=(download_id, token), daemon=True).start()
+
+    song = entry['song_info']
+    s_name = str(song.song_name)
+    s_singers = str(song.singers)
+
+    # 已经下载过（文件还在）就不重复下载，前端据此提示「已下载」
+    existing = LIB.find_download(s_name, s_singers)
+    if existing:
+        return jsonify({'already': 'downloaded', 'download_id': None,
+                        'name': existing.get('title') or s_name,
+                        'path': existing.get('path') or ''})
+
+    key = song_key(s_name, s_singers)
+    with ACTIVE_LOCK:
+        running = ACTIVE_DL.get(key)
+        if running:
+            return jsonify({'already': 'downloading', 'download_id': running,
+                            'name': s_name})
+        download_id = uuid.uuid4().hex[:16]
+        ACTIVE_DL[key] = download_id
+
+    _set_dl(download_id, status='starting', downloaded=0, total=0, name=s_name)
+    threading.Thread(target=run_download, args=(download_id, token, key), daemon=True).start()
     return jsonify({'download_id': download_id})
 
 

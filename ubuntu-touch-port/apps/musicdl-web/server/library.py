@@ -11,6 +11,7 @@ Function:
 '''
 import json
 import os
+import re
 import threading
 import time
 
@@ -34,6 +35,13 @@ def _size_text(n):
     if n >= 1048576:
         return '%.1fMB' % (n / 1048576)
     return '%.0fKB' % (n / 1024)
+
+
+def song_key(title, artist):
+    '''曲目去重键：每次搜索 token 都会变，只能按「歌名 + 艺人」判断是否同一首。'''
+    def norm(v):
+        return re.sub(r'\s+', ' ', str(v or '')).strip().lower()
+    return norm(title) + '\x00' + norm(artist)
 
 
 class Library:
@@ -99,6 +107,20 @@ class Library:
 
     def has_local(self, track_id):
         return bool(self.local_path(track_id))
+
+    def find_download(self, title, artist):
+        '''按「歌名 + 艺人」找已经下载且文件仍在的曲目。'''
+        key = song_key(title, artist)
+        if not key.split('\x00')[0]:
+            return None
+        with self._lock:
+            for e in self._data['downloads']:
+                if song_key(e.get('title'), e.get('artist')) != key:
+                    continue
+                path = e.get('path')
+                if path and os.path.exists(path):
+                    return dict(e)
+        return None
 
     # ------------------------------------------------------------------ 播放列表
     def add_playlist(self, entry):

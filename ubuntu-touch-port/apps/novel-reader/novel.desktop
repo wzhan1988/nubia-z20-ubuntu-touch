@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=小说阅读器
+Comment=桌面三栏式本地 TXT 小说阅读器
+Icon=novel.png
+Terminal=false
+Exec=/bin/sh /opt/click.ubuntu.com/com.example.novel/current/launcher.sh
+X-Ubuntu-Touch=true
+X-Lomiri-Touch=true
+X-Lomiri-Single-Instance=true
+X-Ubuntu-Splash-Color=#f4eddd
+X-Ubuntu-Splash-Show-Header=true
+Keywords=novel;reader;book;txt;小说;阅读;书;

@@ -1,0 +1,31 @@
+    }
+
+    float m_defaultScale;
+};
+
+DisplayConfigurationPolicy::DisplayConfigurationPolicy() :
+    d(new DisplayConfigurationPolicy::Private)
+{
+}
+
+void DisplayConfigurationPolicy::apply_to(mg::DisplayConfiguration& conf)
+{
+    int nextTopLeftPosition = 0;
+
+    //TODO: scan through saved configurations and select matching one to apply
+
+    if (applyNubiaScreenConfiguration(conf, d->m_defaultScale)) {
+        return;
+    }
+
+    // We want to apply a particular display config policy when connecting an external display
+    // to a phone/tablet. We don't have a reliable way to distinguish a phone/tablet display
+    // from a laptop display as yet.
+    //
+    // Best we can do currently is guess that LVDS or DSI panel implies a phone/tablet
+    bool phoneDetected = false;
+    int screenCount = 0;
+    conf.for_each_output(
+        [&](const mg::DisplayConfigurationOutput &output )
+        {
+            if (output.connected) {

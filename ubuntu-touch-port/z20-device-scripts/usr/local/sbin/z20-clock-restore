@@ -1,0 +1,13 @@
+#!/bin/sh
+# Z20 开机时用上次保存的时间修正系统时钟（本机 RTC 只读，1970）
+f=/var/lib/z20/last-clock
+[ -r "$f" ] || exit 0
+saved=$(cat "$f" 2>/dev/null)
+case "$saved" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+now=$(date +%s)
+if [ "$now" -lt "$saved" ]; then
+    date -s "@$saved" >/dev/null 2>&1 || true
+fi
+exit 0

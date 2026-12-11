@@ -3,6 +3,7 @@
  * 鸿蒙没有现成的 HTTP server，这里直接用 TCPSocketServer 解析 HTTP/1.1。
  */
 import { socket, connection } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
 import { Store } from './Store';
 import { Msg, PeerInfo, PROTO, PROTO_V, UDP_PORT, nowMs, randHex, safeName,
   WireBeacon, WireMeMini, MeInfo } from './Protocol';
@@ -476,11 +477,9 @@ export class LanServer {
   }
 
   private encode(s: string): Uint8Array {
-    const out: Uint8Array = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) {
-      out[i] = s.charCodeAt(i) & 0xff;
-    }
-    return out;
+    // 必须走 UTF-8：按 charCode & 0xff 会截断中文，对端会解析失败
+    const enc: util.TextEncoder = new util.TextEncoder();
+    return enc.encodeInto(s);
   }
 
   private ascii(data: Uint8Array, len: number): string {
@@ -492,31 +491,8 @@ export class LanServer {
   }
 
   utf8(data: Uint8Array): string {
-    let s: string = '';
-    let i: number = 0;
-    while (i < data.length) {
-      const c: number = data[i];
-      if (c < 0x80) {
-        s += String.fromCharCode(c);
-        i += 1;
-      } else if (c < 0xe0 && i + 1 < data.length) {
-        s += String.fromCharCode(((c & 0x1f) << 6) | (data[i + 1] & 0x3f));
-        i += 2;
-      } else if (c < 0xf0 && i + 2 < data.length) {
-        s += String.fromCharCode(((c & 0x0f) << 12) | ((data[i + 1] & 0x3f) << 6) |
-          (data[i + 2] & 0x3f));
-        i += 3;
-      } else if (i + 3 < data.length) {
-        let cp: number = ((c & 0x07) << 18) | ((data[i + 1] & 0x3f) << 12) |
-          ((data[i + 2] & 0x3f) << 6) | (data[i + 3] & 0x3f);
-        cp -= 0x10000;
-        s += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-        i += 4;
-      } else {
-        break;
-      }
-    }
-    return s;
+    const dec: util.TextDecoder = new util.TextDecoder('utf-8', { ignoreBOM: true });
+    return dec.decodeToString(data);
   }
 
   private decodeHeader(v: string): string {

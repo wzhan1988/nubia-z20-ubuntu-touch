@@ -1,0 +1,9 @@
+[Unit]
+Description=Z20 persist current wall clock every 10min
+
+[Timer]
+OnCalendar=*:0/10
+Unit=z20-clock-save.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=Z20 persist current wall clock for next boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/z20-clock-save

@@ -1,0 +1,23 @@
+{
+    "architecture": "arm64",
+    "description": "努比亚 Z20 (Ubuntu Touch) 的内置麦克风录音机，支持录音、回放与删除。",
+    "framework": "ubuntu-touch-24.04-2.x",
+    "hooks": {
+        "recorder": {
+            "desktop": "recorder.desktop"
+        }
+    },
+    "icon": "recorder.png",
+    "installed-size": "32",
+    "keywords": [
+        "record",
+        "recorder",
+        "audio",
+        "microphone"
+    ],
+    "maintainer": "Your Name <you@example.com>",
+    "name": "com.example.recorder",
+    "summary": "内置麦克风录音机",
+    "title": "录音机",
+    "version": "1.0.0"
+}

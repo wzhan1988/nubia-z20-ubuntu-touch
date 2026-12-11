@@ -1,0 +1,12 @@
+[Unit]
+Description=Z20 re-apply saved wall clock after android container starts, before lightdm
+After=lxc-android-config.service
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/z20-clock-restore
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

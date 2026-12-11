@@ -1,0 +1,14 @@
+[Unit]
+Description=Z20: grant gatekeeper HAL access to UFS RPMB (/dev/sg2)
+After=lxc-android-config.service
+Before=lightdm.service biometryd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 从 systemd 服务调 lxc-attach 必须 --clear-env + 容器内绝对路径，
+# 否则宿主的 PATH/环境会带进容器，chmod 会失败且空转 90s（曾拖慢开机 61s）。
+ExecStart=/bin/sh -c 'i=0; while [ "$i" -lt 90 ]; do if timeout 5 lxc-attach --clear-env -n android -- /system/bin/toybox chown 0:1000 /dev/sg2 2>/dev/null && timeout 5 lxc-attach --clear-env -n android -- /system/bin/toybox chmod 0660 /dev/sg2 2>/dev/null; then exit 0; fi; i=$((i+1)); sleep 1; done'
+
+[Install]
+WantedBy=multi-user.target

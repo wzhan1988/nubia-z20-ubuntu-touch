@@ -1,0 +1,15 @@
+#!/bin/sh
+# 常驻守护：确保 com.android.art.release 绑定到空的 com.android.art
+# 背景：本机 lxc-android-config.service 由 z20-boot-watchdog 延迟拉起，
+#       开机早期 /android 尚未挂载，需等待挂载点出现后再 bind。
+#       用常驻轮询而非 oneshot，避免阻塞 multi-user.target 的启动完成。
+A=/android/apex
+while :; do
+    if [ -d "$A/com.android.art" ] && [ -d "$A/com.android.art.release/lib64" ] \
+       && [ ! -e "$A/com.android.art/lib64/libandroidicu.so" ]; then
+        mount -o bind,ro "$A/com.android.art.release" "$A/com.android.art" \
+            && logger -t ut-apex-art-fix "bound com.android.art.release" \
+            || logger -t ut-apex-art-fix "bind failed"
+    fi
+    sleep 2
+done

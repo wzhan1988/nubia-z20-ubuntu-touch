@@ -1,0 +1,12 @@
+[Unit]
+Description=Check and fix Z20 panel backlight after boot
+After=lightdm.service repowerd.service ut-backlight-fix.service
+Wants=lightdm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/z20-brightness-check
+
+[Install]
+WantedBy=multi-user.target

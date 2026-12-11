@@ -1,0 +1,49 @@
+#!/bin/sh
+# z20-brightness-check
+#
+# 开机自检并修复主屏背光链路，避免出现「系统在跑但屏幕全黑」：
+#   1. repowerd 需要 /sys/class/backlight/panel0-backlight 才能控制亮度，
+#      而 /sys/class/backlight 被 ut-backlight-fix 用 tmpfs 遮蔽，
+#      这里确保指向 /run/nubia/backlight/panel0 的符号链接存在。
+#   2. 若活动面板已上电（dpms=On）但亮度为 0，写入安全默认值 736。
+# 只修「异常为 0」的情况，不覆盖用户正常设置的亮度。
+
+MODE_FILE=/home/phablet/.config/nubia-screen-mode
+SYS=/sys/class/backlight
+P0=/run/nubia/backlight/panel0/brightness
+P1=/run/nubia/backlight/panel1/brightness
+DEFAULT=736
+
+# 1. 修复 repowerd 可见的背光节点（幂等）
+if [ -d "$SYS" ] && [ ! -e "$SYS/panel0-backlight" ]; then
+    ln -sfn /run/nubia/backlight/panel0 "$SYS/panel0-backlight" 2>/dev/null || true
+fi
+
+# 2. 等绑定挂载的背光节点就绪
+i=0
+while [ $i -lt 40 ] && [ ! -e "$P0" ]; do
+    sleep 1
+    i=$((i + 1))
+done
+[ -e "$P0" ] || exit 0
+
+# 3. 活动面板黑屏修复（仅面板已上电时）
+mode=$(cat "$MODE_FILE" 2>/dev/null)
+case "$mode" in
+    back)
+        ACT=$P1
+        DRM=/sys/class/drm/card0-DSI-2/dpms
+        ;;
+    *)
+        ACT=$P0
+        DRM=/sys/class/drm/card0-DSI-1/dpms
+        ;;
+esac
+
+dpms=$(cat "$DRM" 2>/dev/null)
+val=$(cat "$ACT" 2>/dev/null)
+if [ "$dpms" = "On" ] && [ "$val" = "0" ]; then
+    echo "$DEFAULT" > "$ACT" 2>/dev/null || true
+fi
+
+exit 0

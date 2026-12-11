@@ -1,0 +1,9 @@
+[Unit]
+Description=Z20 boot watchdog (Android container, SELinux/HWC fix, display)
+After=z20-userdata-setup.service
+Wants=z20-userdata-setup.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+ExecStart=/usr/local/sbin/z20-boot-watchdog.sh

@@ -135,18 +135,6 @@ html, body {
 }
 .np-cover { border-radius: 2px; }
 .np-title { font-weight: 500; }
-.np-lyric-btn {
-  border-radius: 2px;
-  border: 1px solid var(--line-2);
-  background: transparent;
-  color: var(--amber);
-  font-weight: 500;
-  box-shadow: none;
-}
-.np-lyric-btn.on {
-  background: rgba(233, 84, 32, .10);
-  border-color: var(--amber);
-}
 .seek-track {
   height: 2px;
   border-radius: 0;
@@ -181,20 +169,18 @@ html, body {
   font-size: 13px;
   color: var(--muted);
 }
-.utnp-close,
-.utnp-lyric {
+.utnp-close {
   background: transparent;
   border: 0;
   box-shadow: none;
   color: var(--text);
 }
-.utnp-close:active,
-.utnp-lyric:active { background: rgba(0, 0, 0, .08); }
+.utnp-close:active { background: rgba(0, 0, 0, .08); }
 
-/* 封面：方图 + 2px 圆角 + 细描边，不再旋转 */
+/* 封面：方图 + 2px 圆角 + 细描边，不再旋转（缩小给歌词让位） */
 .utnp-vinyl {
-  width: min(72vw, 340px);
-  height: min(72vw, 340px);
+  width: min(48vw, 220px);
+  height: min(48vw, 220px);
   border-radius: 2px;
   background: var(--ink-3);
   box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
@@ -221,8 +207,20 @@ html, body {
 }
 .utnp-meta p { font-size: 13.5px; }
 
-.utnp-viz { display: none; }
-.utnp-seek { margin-top: 12px; }   /* 频谱去掉后，进度条离曲名太近 */   /* Suru 不放频谱图：没有音频输入时只会是一条虚线，看着像故障 */
+/* 歌词并入播放页：保持 Suru 的朴素排印，当前行用系统橙 */
+.utnp-lyrics .lr {
+  font-family: var(--font-b);
+  font-weight: 400;
+  color: rgba(44, 44, 44, .42);
+}
+.utnp-lyrics .lr.active {
+  color: var(--amber);
+  font-weight: 500;
+  transform: none;
+  filter: none;
+}
+
+.utnp-seek { margin-top: 12px; }
 .utnp-track {
   height: 2px;
   border-radius: 0;
@@ -246,90 +244,6 @@ html, body {
   box-shadow: none;
 }
 .utnp-play:active { transform: none; filter: brightness(.94); }
-
-/* ---------------- 歌词页 ---------------- */
-#lyricsPanel { background: var(--ink); }
-#lyricsPanel::before { display: none; }
-#lyricsPanel .lyrics-head {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 10px;
-}
-#lyricsPanel .lyrics-head b {
-  font-family: var(--font-m);
-  font-size: 12.5px;
-  letter-spacing: .14em;
-  color: var(--muted);
-}
-#lyricsPanel .lyrics-head em {
-  font-family: var(--font-b);
-  font-weight: 500;
-  letter-spacing: 0;
-}
-#lyricsPanel .lyrics-head button {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  color: var(--text);
-}
-#lyricsPanel .lyrics-head button:active { background: rgba(0, 0, 0, .08); transform: none; }
-
-#lyricsPanel .lyrics-scroll .lr {
-  color: rgba(44, 44, 44, .42);
-  font-weight: 400;
-  transition: color .2s;
-}
-#lyricsPanel .lyrics-scroll .lr.active {
-  color: var(--amber);
-  -webkit-text-fill-color: var(--amber);
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  font-weight: 500;
-  transform: none;
-  filter: none;
-}
-#lyricsPanel .lyrics-scroll .lr.active::before {
-  background: var(--amber);
-  box-shadow: none;
-  width: 3px;
-  border-radius: 0;
-}
-
-.utly-bar {
-  margin: 0;
-  padding: 10px 16px 16px;
-  border-radius: 0;
-  background: var(--ink-2);
-  border: 0;
-  border-top: 1px solid var(--line);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.utly-seek::before {
-  height: 2px;
-  border-radius: 0;
-  background: rgba(0, 0, 0, .14);
-}
-.utly-seek i {
-  height: 2px;
-  border-radius: 0;
-  background: var(--amber);
-  box-shadow: none;
-}
-.utly-seek b {
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  background: #fff;
-  border: 2px solid var(--amber);
-  box-shadow: none;
-}
-.utly-play {
-  background: var(--amber);
-  box-shadow: none;
-}
-.utly-play:active { transform: none; filter: brightness(.94); }
 
 /* ---------------- 浮层：下载抽屉 / 提示 ---------------- */
 .dl-drawer {

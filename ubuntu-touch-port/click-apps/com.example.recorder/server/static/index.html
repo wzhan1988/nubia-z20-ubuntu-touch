@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>录音机</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --text:#20242c; --sub:#7b8190;
+    --accent:#e5484d; --accent2:#d93c41; --line:#e8eaef;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"Ubuntu",Roboto,"Noto Sans CJK SC",sans-serif;}
+  .wrap{max-width:520px;margin:0 auto;padding:18px 16px 40px;}
+  h1{font-size:19px;font-weight:600;margin:6px 0 4px;}
+  .hint{font-size:12px;color:var(--sub);margin-bottom:22px;}
+  .recbox{background:var(--card);border-radius:18px;padding:26px 20px 22px;
+    display:flex;flex-direction:column;align-items:center;
+    box-shadow:0 2px 10px rgba(20,30,60,.05);}
+  .time{font-size:34px;font-variant-numeric:tabular-nums;font-weight:300;
+    letter-spacing:1px;margin-bottom:4px;}
+  .state{font-size:12px;color:var(--sub);margin-bottom:20px;}
+  .btn{width:86px;height:86px;border-radius:50%;border:none;
+    background:var(--accent);color:#fff;font-size:14px;font-weight:600;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    box-shadow:0 6px 16px rgba(229,72,77,.35);transition:transform .12s,background .2s;}
+  .btn:active{transform:scale(.94);}
+  .btn.recording{background:#33363d;box-shadow:0 6px 16px rgba(0,0,0,.25);
+    border-radius:16px;width:74px;height:74px;}
+  .btn .dot{width:22px;height:22px;border-radius:50%;background:#fff;}
+  .btn.recording .dot{width:20px;height:20px;border-radius:4px;}
+  .pulse{animation:pulse 1.4s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  h2{font-size:13px;color:var(--sub);font-weight:600;margin:26px 2px 10px;}
+  .list{display:flex;flex-direction:column;gap:10px;}
+  .item{background:var(--card);border-radius:14px;padding:12px 14px;
+    box-shadow:0 1px 6px rgba(20,30,60,.04);}
+  .row{display:flex;align-items:center;justify-content:space-between;}
+  .name{font-size:14px;font-weight:500;}
+  .meta{font-size:11px;color:var(--sub);margin-top:3px;}
+  .acts{display:flex;gap:8px;align-items:center;}
+  .play{border:none;background:#eef1f7;color:#2b5fd9;border-radius:10px;
+    padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;}
+  .del{border:none;background:transparent;color:#b0b5c0;font-size:16px;
+    padding:6px 8px;cursor:pointer;}
+  audio{width:100%;margin-top:10px;display:none;}
+  audio.show{display:block;}
+  .empty{color:var(--sub);font-size:13px;text-align:center;padding:18px 0;}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
+    background:rgba(32,36,44,.92);color:#fff;padding:9px 16px;border-radius:20px;
+    font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s;}
+  .toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>录音机</h1>
+  <div class="hint">使用内置麦克风录音，文件保存在 ~/Music/Recordings</div>
+
+  <div class="recbox">
+    <div class="time" id="clock">00:00</div>
+    <div class="state" id="state">准备就绪</div>
+    <button class="btn" id="recBtn" aria-label="录音"><span class="dot"></span></button>
+  </div>
+
+  <h2>录音文件</h2>
+  <div class="list" id="list"><div class="empty">还没有录音</div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  var recording = false, t0 = 0, timer = null;
+  var $ = function(id){return document.getElementById(id);};
+  var audioEl = null;
+
+  function toast(msg){
+    var el = $('toast'); el.textContent = msg; el.classList.add('show');
+    setTimeout(function(){ el.classList.remove('show'); }, 1800);
+  }
+  function fmt(s){
+    s = Math.max(0, Math.floor(s));
+    var m = Math.floor(s/60), ss = s%60;
+    return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss;
+  }
+  function tick(){
+    $('clock').textContent = fmt((Date.now()-t0)/1000);
+  }
+  function setRecording(on){
+    recording = on;
+    var b = $('recBtn');
+    if(on){
+      t0 = Date.now(); tick(); timer = setInterval(tick, 250);
+      b.classList.add('recording');
+      $('state').textContent = '正在录音';
+      $('state').classList.add('pulse');
+    }else{
+      if(timer){clearInterval(timer); timer=null;}
+      b.classList.remove('recording');
+      $('state').textContent = '准备就绪';
+      $('state').classList.remove('pulse');
+    }
+  }
+
+  function start(){
+    fetch('/api/start', {method:'POST'}).then(function(r){return r.json();}).then(function(j){
+      if(j.ok){ setRecording(true); }
+      else { toast(j.error || '无法开始录音'); }
+    }).catch(function(){ toast('服务未响应'); });
+  }
+  function stop(){
+    fetch('/api/stop', {method:'POST'}).then(function(r){return r.json();}).then(function(j){
+      setRecording(false);
+      $('clock').textContent = '00:00';
+      if(j.ok){ toast('已保存 ' + j.name); loadList(); }
+      else { toast(j.error || '停止失败'); }
+    }).catch(function(){ toast('服务未响应'); });
+  }
+
+  $('recBtn').addEventListener('click', function(){
+    if(recording){ stop(); } else { start(); }
+  });
+
+  function fmtSize(n){
+    if(n > 1048576) return (n/1048576).toFixed(1)+' MB';
+    return Math.max(1, Math.round(n/1024))+' KB';
+  }
+  function fmtName(n){
+    var m = n.match(/rec_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+    if(!m) return n;
+    return m[1]+'-'+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+':'+m[6];
+  }
+  function loadList(){
+    fetch('/api/list').then(function(r){return r.json();}).then(function(items){
+      var box = $('list');
+      if(!items.length){ box.innerHTML = '<div class="empty">还没有录音</div>'; return; }
+      box.innerHTML = '';
+      items.forEach(function(it){
+        var div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML =
+          '<div class="row"><div>'+
+            '<div class="name">'+fmtName(it.name)+'</div>'+
+            '<div class="meta">'+fmt(it.duration)+' · '+fmtSize(it.size)+'</div>'+
+          '</div><div class="acts">'+
+            '<button class="play">播放</button>'+
+            '<button class="del">✕</button>'+
+          '</div></div>'+
+          '<audio controls preload="none" src="/api/file/'+encodeURIComponent(it.name)+'"></audio>';
+        var audio = div.querySelector('audio');
+        div.querySelector('.play').addEventListener('click', function(){
+          if(audioEl && audioEl !== audio){ audioEl.pause(); audioEl.classList.remove('show'); }
+          audioEl = audio;
+          if(audio.classList.contains('show') && !audio.paused){ audio.pause(); }
+          else { audio.classList.add('show'); audio.play().catch(function(){ toast('播放失败'); }); }
+        });
+        div.querySelector('.del').addEventListener('click', function(){
+          if(!confirm('删除这条录音？')) return;
+          fetch('/api/file/'+encodeURIComponent(it.name), {method:'DELETE'}).then(function(){
+            toast('已删除'); loadList();
+          });
+        });
+        box.appendChild(div);
+      });
+    }).catch(function(){});
+  }
+
+  // 页面重开时恢复录音状态
+  fetch('/api/state').then(function(r){return r.json();}).then(function(j){
+    if(j.recording){ setRecording(true); t0 = Date.now() - j.elapsed*1000; tick(); }
+  }).catch(function(){});
+  loadList();
+})();
+</script>
+</body>
+</html>

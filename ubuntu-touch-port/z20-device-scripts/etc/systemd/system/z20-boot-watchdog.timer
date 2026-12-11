@@ -1,0 +1,8 @@
+[Unit]
+Description=Run Z20 boot watchdog 35s after boot
+[Timer]
+OnBootSec=35s
+AccuracySec=5s
+Unit=z20-boot-watchdog.service
+[Install]
+WantedBy=timers.target

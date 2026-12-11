@@ -12,7 +12,9 @@ MainView {
     anchorToKeyboard: false
 
     // 端口需与 launcher.sh 的默认值一致（MUSICDL_PORT 默认 8808）
-    readonly property string backendUrl: "http://127.0.0.1:8808/"
+    // 加一个启动时间戳：QtWebEngine 会缓存主文档，旧页面（如独立歌词页）在升级后
+    // 仍可能被直接复用，导致「明明更新了却没生效」。
+    readonly property string backendUrl: "http://127.0.0.1:8808/?t=" + Date.now()
 
     property int loadAttempts: 0
 
@@ -57,7 +59,8 @@ MainView {
     Rectangle {
         id: loadingOverlay
         anchors.fill: parent
-        color: "#0f1a26"
+        // 与网页底色一致：启动阶段不出现黑屏，只有浅色底 + 图标
+        color: "#eef6fb"
         visible: true
 
         Column {
@@ -69,13 +72,13 @@ MainView {
                 width: units.gu(8)
                 height: units.gu(8)
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: Theme.palette.selected.background
+                color: "#2f9fe0"
             }
 
             Label {
                 id: loadingLabel
                 text: i18n.tr("正在启动音乐服务…")
-                color: Theme.palette.normal.foreground
+                color: "#1b2730"
                 fontSize: "medium"
                 anchors.horizontalCenter: parent.horizontalCenter
             }

@@ -1,9 +1,9 @@
 {
     "name": "com.example.musicdl",
     "version": "1.0.0",
-    "title": "音乐下载器",
-    "summary": "基于 musicdl 的音乐搜索 / 播放 / 下载器",
-    "description": "在努比亚 Z20 (Ubuntu Touch) 上运行的 musicdl 播放器。支持咪咕、网易云、酷我、QQ 音乐四个音源，流式搜索、在线播放、歌词与下载。",
+    "title": "声轨",
+    "summary": "声轨 · 音乐搜索 / 播放 / 下载器",
+    "description": "声轨（Soundtrack）是在努比亚 Z20 (Ubuntu Touch) 上运行的 musicdl 播放器。支持咪咕、网易云、酷我、QQ 音乐四个音源，流式搜索、在线播放、歌词与下载。",
     "maintainer": "Your Name <you@example.com>",
     "framework": "ubuntu-touch-24.04-2.x",
     "architecture": "arm64",

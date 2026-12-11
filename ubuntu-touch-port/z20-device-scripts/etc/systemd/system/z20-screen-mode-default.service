@@ -1,0 +1,12 @@
+[Unit]
+Description=Z20 default screen mode (front) before session start
+After=z20-userdata-setup.service local-fs.target
+Before=lightdm.service
+Wants=z20-userdata-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/z20-screen-mode-boot
+
+[Install]
+WantedBy=graphical.target

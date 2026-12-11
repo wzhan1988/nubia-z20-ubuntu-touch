@@ -246,6 +246,10 @@
 .r-act .a-add.on { color: var(--amber); }
 .r-act .a-add.on svg { stroke-width: 3; }
 
+/* 已下载的按钮：薄荷绿提示，点击只弹「已下载」 */
+.r-act .a-dl.on { color: var(--mint); }
+.r-act .a-dl.on svg { stroke-width: 3; }
+
 /* style.css 给播放键的 hover 是渐变底 + 深色字，Suru 的 hover 只做淡灰覆盖 */
 .r-act .a-play:hover {
   background: rgba(0, 0, 0, .06);

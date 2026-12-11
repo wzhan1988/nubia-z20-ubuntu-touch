@@ -1,0 +1,17 @@
+#!/bin/sh
+# Z20 boot default: force FRONT screen by resetting both the qtmir mode file
+# and the phablet GSettings key that nubia-screen-sync treats as authoritative.
+# NOTE: do NOT use su/login here. Starting user@32011 via PAM before lightdm
+# leaves a user manager without a graphical session and breaks
+# ubuntu-touch-session.target (polkit/maliit/indicator crash loops, greeter only).
+set -u
+mkdir -p /home/phablet/.config
+printf 'front\n' > /home/phablet/.config/nubia-screen-mode
+chown 32011:32011 /home/phablet/.config/nubia-screen-mode
+mkdir -p /run/z20-gs
+chown 32011:32011 /run/z20-gs
+chmod 700 /run/z20-gs
+setpriv --reuid=32011 --regid=32011 --init-groups \
+    env HOME=/home/phablet XDG_RUNTIME_DIR=/run/z20-gs \
+    dbus-run-session -- gsettings set com.nubia.screen mode 'front' >/dev/null 2>&1 || true
+exit 0

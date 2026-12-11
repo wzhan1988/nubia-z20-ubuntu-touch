@@ -40,7 +40,9 @@ echo "==> 启动"
 $SSH "$DEVICE" 'sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 \
     systemctl --user daemon-reload && \
     sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 \
-    systemctl --user enable --now musicdl-player.service && sleep 2 && \
+    systemctl --user enable musicdl-player.service && \
+    sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 \
+    systemctl --user restart musicdl-player.service && sleep 2 && \
     sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 \
     systemctl --user --no-pager status musicdl-player.service | head -6'
 echo "==> 自检"

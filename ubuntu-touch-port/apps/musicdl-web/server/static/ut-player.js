@@ -21,11 +21,11 @@
     '<header class="utnp-top">' +
       '<button class="utnp-close" aria-label="收起">' + ICON_DOWN + '</button>' +
       '<span class="utnp-eyebrow">正在播放</span>' +
-      '<button class="utnp-lyric" aria-label="歌词">词</button>' +
+      '<span class="utnp-spacer"></span>' +
     '</header>' +
     '<div class="utnp-art"><div class="utnp-vinyl"><div class="utnp-label">♪</div></div></div>' +
     '<div class="utnp-meta"><h1>未在播放</h1><p>选择一首歌开始</p></div>' +
-    '<canvas class="utnp-viz"></canvas>' +
+    '<div class="utnp-lyrics" id="lyricsScroll"><div class="empty">暂无歌词</div></div>' +
     '<div class="utnp-seek">' +
       '<div class="utnp-track"><i></i></div>' +
       '<div class="utnp-times"><span class="utnp-cur">0:00</span><span class="utnp-dur">0:00</span></div>' +
@@ -46,12 +46,9 @@
   var elCur = $n('.utnp-cur');
   var elDur = $n('.utnp-dur');
   var elPlay = $n('.utnp-play');
-  var canvas = $n('.utnp-viz');
-  var ctx2d = canvas.getContext('2d');
 
   // 真机上 app.js 会把播放出口换成守护进程代理，优先用它
   var audioEl = window.__audio || document.getElementById('audio');
-  var raf = null;
   var labelToken = null;
 
   function fmt(s) {
@@ -101,59 +98,15 @@
     elDur.textContent = fmt(d);
   }
 
-  /* ---------- 频谱 ---------- */
-  function drawViz() {
-    raf = requestAnimationFrame(drawViz);
-    var dpr = window.devicePixelRatio || 1;
-    var w = canvas.clientWidth || 300;
-    var h = canvas.clientHeight || 52;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx2d.clearRect(0, 0, w, h);
-
-    var bars = 44;
-    var gap = 3;
-    var bw = (w - gap * (bars - 1)) / bars;
-    var data = null;
-    try {
-      if (typeof analyser !== 'undefined' && analyser && audioEl && !audioEl.paused && vizData) {
-        analyser.getByteFrequencyData(vizData);
-        data = vizData;
-      }
-    } catch (e) { data = null; }
-
-    var cs = getComputedStyle(document.documentElement);
-    var c1 = (cs.getPropertyValue('--amber') || '').trim() || '#7c5cff';
-    var c2 = (cs.getPropertyValue('--coral') || '').trim() || '#22d3ee';
-    var grad = ctx2d.createLinearGradient(0, h, 0, 0);
-    grad.addColorStop(0, c1);
-    grad.addColorStop(1, c2);
-    ctx2d.fillStyle = grad;
-
-    for (var i = 0; i < bars; i++) {
-      var v;
-      if (data) {
-        var idx = Math.floor(Math.pow(i / bars, 1.5) * (data.length * 0.7));
-        v = data[idx] / 255;
-      } else {
-        v = 0.06 + 0.03 * Math.sin(i * 0.7);
-      }
-      var bh = Math.max(3, v * h);
-      var x = i * (bw + gap);
-      var r = Math.min(bw / 2, 2.5);
-      ctx2d.beginPath();
-      ctx2d.moveTo(x, h - bh + r);
-      ctx2d.arcTo(x, h - bh, x + r, h - bh, r);
-      ctx2d.lineTo(x + bw - r, h - bh);
-      ctx2d.arcTo(x + bw, h - bh, x + bw, h - bh + r, r);
-      ctx2d.lineTo(x + bw, h);
-      ctx2d.lineTo(x, h);
-      ctx2d.closePath();
-      ctx2d.fill();
-    }
+  /* ---------- 歌词 ---------- */
+  // 容器在播放页内部（#lyricsScroll），歌词内容由 app.js 的 loadLyrics/syncLyric 维护
+  function centerActiveLyric(smooth) {
+    var scroll = document.getElementById('lyricsScroll');
+    if (!scroll) return;
+    var act = scroll.querySelector('.lr.active');
+    if (!act) return;
+    var top = act.offsetTop - scroll.clientHeight / 2 + act.clientHeight / 2;
+    scroll.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
   }
 
   /* ---------- 交互 ---------- */
@@ -161,18 +114,17 @@
     syncMeta();
     syncTime();
     np.classList.add('open');
-    if (!raf) raf = requestAnimationFrame(drawViz);
+    // 暂停时不会走 timeupdate，展开时主动同步并居中当前歌词行
+    try {
+      if (typeof syncLyric === 'function' && audioEl) syncLyric(audioEl.currentTime || 0);
+    } catch (e) { /* 忽略 */ }
+    requestAnimationFrame(function () { centerActiveLyric(false); });
   }
   function close() {
     np.classList.remove('open');
-    if (raf) { cancelAnimationFrame(raf); raf = null; }
   }
 
   $n('.utnp-close').onclick = close;
-  $n('.utnp-lyric').onclick = function () {
-    var btn = document.getElementById('lyricsToggle');
-    if (btn) btn.click();
-  };
   elPlay.onclick = function () {
     if (!currentToken) {
       if (typeof queue !== 'undefined' && queue.length && typeof play === 'function') play(queue[0]);
@@ -216,10 +168,13 @@
     window.addEventListener('touchend', function () { dragging = false; });
   })();
 
-  /* 下滑收起 */
+  /* 下滑收起（歌词区自身要滚动，不参与收起手势） */
   (function () {
     var startY = null;
-    np.addEventListener('touchstart', function (e) { startY = e.touches[0].clientY; }, { passive: true });
+    np.addEventListener('touchstart', function (e) {
+      if (e.target.closest('.utnp-lyrics')) { startY = null; return; }
+      startY = e.touches[0].clientY;
+    }, { passive: true });
     np.addEventListener('touchmove', function (e) {
       if (startY === null) return;
       var dy = e.touches[0].clientY - startY;
@@ -238,7 +193,7 @@
   var mini = document.querySelector('.player');
   if (mini) {
     mini.addEventListener('click', function (e) {
-      if (e.target.closest('button, .seek-track, .seek, .np-lyric-btn')) return;
+      if (e.target.closest('button, .seek-track, .seek, .utnp-lyrics')) return;
       open();
     });
     var text = mini.querySelector('.np-text');

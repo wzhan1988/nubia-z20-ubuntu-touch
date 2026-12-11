@@ -3,6 +3,7 @@
     "products": [
       {
         "name": "default",
+        "signingConfig": "default",
         "compatibleSdkVersion": "26.0.0",
         "targetSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
@@ -20,6 +21,21 @@
       },
       {
         "name": "release"
+      }
+    ],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "/home/user/.ohos/config/default_lanshare-harmony_EXAMPLE=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001B5ADD772DE67690F7B0D770BD894EB1225B185E4750BD5046547B04456045F90011C90FDDD6314B",
+          "profile": "/home/user/.ohos/config/default_lanshare-harmony_EXAMPLE=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "/home/user/.ohos/config/default_lanshare-harmony_EXAMPLE=.p12",
+          "storePassword": "0000001B242BAD221F5795AC5FD8F659F72879DA4C28F18C29CDB5ACBE7D296361D139BC80218AA1640877"
+        }
       }
     ]
   },

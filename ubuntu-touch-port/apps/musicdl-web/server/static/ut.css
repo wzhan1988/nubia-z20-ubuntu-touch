@@ -142,14 +142,12 @@ body {
   }
   .player .np-meta,
   .player .np-center { width: 100%; }
-  /* 让「词」按钮靠右，标题占满剩余宽度 */
+  /* 标题占满剩余宽度 */
   .player .np-text { flex: 1 1 auto; min-width: 0; }
-  .player .np-lyric-btn { flex-shrink: 0; }
   .np-meta { order: 1; gap: 11px; }
   .np-cover { width: 50px; height: 50px; border-radius: 10px; }
   .np-title { font-size: 16.5px; }
   .np-artist { font-size: 13.5px; margin-top: 3px; }
-  .np-lyric-btn { width: 36px; height: 36px; font-size: 13.5px; }
 
   .np-center { order: 2; gap: 2px; margin-top: -2px; }
   .transport { gap: 26px; }
@@ -161,7 +159,7 @@ body {
 
   .np-right { display: none; }
 
-  .lyrics-panel, .dl-drawer { width: 100%; }
+  .dl-drawer { width: 100%; }
   .toast { bottom: calc(var(--player-h) + 12px); }
 }
 

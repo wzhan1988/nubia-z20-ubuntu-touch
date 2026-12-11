@@ -46,7 +46,7 @@
   gap: 12px;
   flex-shrink: 0;
 }
-.utnp-close, .utnp-lyric {
+.utnp-close {
   width: 44px; height: 44px;
   border-radius: 50%;
   display: grid; place-items: center;
@@ -57,6 +57,7 @@
   font-size: 15px;
 }
 .utnp-close svg { width: 22px; height: 22px; }
+.utnp-spacer { width: 44px; flex-shrink: 0; }
 .utnp-eyebrow {
   flex: 1;
   text-align: center;
@@ -65,21 +66,20 @@
   color: var(--muted);
 }
 
-/* 黑胶封面：占满中间剩余空间并居中 */
+/* 封面：缩小给歌词让位 */
 .utnp-art {
   position: relative;
   z-index: 2;
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 0;
+  padding: 8px 0 2px;
 }
 .utnp-vinyl {
   position: relative;
-  width: min(68vw, 360px);
-  height: min(68vw, 360px);
+  width: min(48vw, 220px);
+  height: min(48vw, 220px);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -117,7 +117,7 @@
   z-index: 2;
   text-align: center;
   flex-shrink: 0;
-  padding-top: 18px;
+  padding-top: 10px;
 }
 .utnp-meta h1 {
   font-size: 22px;
@@ -137,14 +137,47 @@
   text-overflow: ellipsis;
 }
 
-/* 频谱 */
-.utnp-viz {
+/* 歌词：直接嵌在播放页内，不再单独开页 */
+.utnp-lyrics {
   position: relative;
   z-index: 2;
-  width: 100%;
-  height: 48px;
-  margin: 16px 0 6px;
-  flex-shrink: 0;
+  flex: 1;
+  min-height: 0;
+  margin: 10px 0 4px;
+  padding: 4px 4px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(180deg,
+      transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(180deg,
+      transparent 0, #000 12%, #000 88%, transparent 100%);
+}
+.utnp-lyrics::-webkit-scrollbar { width: 0; height: 0; }
+.utnp-lyrics .lr {
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: rgba(16, 34, 47, .38);
+  padding: 9px 0;
+  text-align: center;
+  transition: color .25s, transform .25s, filter .25s;
+  cursor: pointer;
+}
+.utnp-lyrics .lr:active { opacity: .7; }
+.utnp-lyrics .lr.active {
+  color: var(--amber);
+  font-weight: 700;
+  transform: scale(1.05);
+  filter: drop-shadow(0 2px 8px rgba(47, 159, 224, .28));
+}
+.utnp-lyrics .empty {
+  margin-top: 42px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted-2);
+  letter-spacing: .06em;
 }
 
 /* 进度 */

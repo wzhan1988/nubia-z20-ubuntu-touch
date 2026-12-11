@@ -1,0 +1,13 @@
+[Unit]
+Description=Z20 restore last known wall clock at boot (RTC is read-only)
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-timesyncd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/z20-clock-restore
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Load vendor WLAN module (qca)
+After=lxc-android-config.service local-fs.target
+Before=NetworkManager.service wpa_supplicant.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/sbin/insmod /root/modules/wlan.ko
+
+[Install]
+WantedBy=multi-user.target

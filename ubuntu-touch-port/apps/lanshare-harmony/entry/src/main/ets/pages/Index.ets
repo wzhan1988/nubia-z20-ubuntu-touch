@@ -3,6 +3,7 @@
  * 设备列表 / 会话 / 设置 三页，风格与 Ubuntu Touch 端一致（Lomiri 紫 + 白卡片）。
  */
 import { common } from '@kit.AbilityKit';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { Store } from '../common/Store';
@@ -42,8 +43,12 @@ struct Index {
   @State busy: boolean = false;
   @State tick: number = 0;
   private timer: number = -1;
+  private scroller: Scroller = new Scroller();
+  private lastMsgCount: number = 0;
 
   aboutToAppear(): void {
+    // 键盘弹出时压缩布局（而不是整体上移），否则顶栏会被推出屏幕
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     const ctx = getContext(this) as common.UIAbilityContext;
     Store.i.init(ctx.filesDir);
     this.nameDraft = Store.i.name;
@@ -65,7 +70,8 @@ struct Index {
   }
 
   private sync(): void {
-    // 深拷贝：ArkUI 只有数组/元素引用变化才会重绘，直接 slice() 会复用同一批对象
+    const prevCount: number = this.msgs.length;
+    const curCount: number = Store.i.msgs.length;
     this.peers = Store.i.peers.map((p: PeerInfo): PeerInfo => {
       const c: PeerInfo = {
         id: p.id,
@@ -96,6 +102,15 @@ struct Index {
       return c;
     });
     this.me = Store.i.me();
+    // 有新消息时贴到底部（用户上翻历史时不打扰：只在条数变化时滚动）
+    if (curCount !== prevCount && this.page === 'chat') {
+      setTimeout((): void => {
+        try {
+          this.scroller.scrollEdge(Edge.Bottom);
+        } catch (e) {
+        }
+      }, 60);
+    }
   }
 
   private showToast(t: string): void {
@@ -164,9 +179,9 @@ struct Index {
   // ------------------------------------------------------------ UI
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
+    Stack({ alignContent: Alignment.Top }) {
       Column() {
-        this.header()
+        Blank().height(52)
         if (this.page === 'devices') {
           this.devicesView()
         } else if (this.page === 'chat') {
@@ -179,6 +194,9 @@ struct Index {
       .height('100%')
       .backgroundColor(BG)
 
+      // 顶栏固定在最上层，键盘弹出/窗口 resize 时不会被内容顶掉
+      this.header()
+
       if (this.pairOpen) {
         this.pairOverlay()
       }
@@ -186,13 +204,19 @@ struct Index {
         this.previewOverlay()
       }
       if (this.toastText.length > 0) {
-        Text(this.toastText)
-          .fontSize(13)
-          .fontColor(Color.White)
-          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-          .backgroundColor('#E6161616')
-          .borderRadius(20)
-          .margin({ bottom: 90 })
+        Column() {
+          Text(this.toastText)
+            .fontSize(13)
+            .fontColor(Color.White)
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .backgroundColor('#E6161616')
+            .borderRadius(20)
+            .margin({ bottom: 90 })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width('100%')
@@ -407,7 +431,7 @@ struct Index {
   @Builder
   chatView() {
     Column() {
-      List({ space: 10 }) {
+      List({ space: 10, scroller: this.scroller }) {
         ForEach(this.chatMsgs(), (m: Msg): void => {
           ListItem() {
             this.bubble(m)
@@ -438,6 +462,7 @@ struct Index {
             .borderRadius(15)
             .border({ width: m.dir === 'out' ? 0 : 1, color: LINE })
             .constraintSize({ maxWidth: '74%' })
+            .copyOption(CopyOptions.LocalDevice)
         } else if (this.isImage(m)) {
           Image(this.uriOf(m.fpath))
             .width(190)
@@ -541,7 +566,7 @@ struct Index {
         })
     }
     .width('100%')
-    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .padding({ left: 10, right: 10, top: 8, bottom: 30 })
     .backgroundColor(CARD)
     .border({ width: { top: 1 }, color: LINE })
   }

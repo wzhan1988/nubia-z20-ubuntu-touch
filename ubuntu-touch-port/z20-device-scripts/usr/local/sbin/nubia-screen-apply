@@ -1,0 +1,103 @@
+#!/bin/bash
+# Apply a Nubia Z20 screen mode: write the mode file, restart the graphical
+# session so qtmir configures the matching panel, then drive backlights.
+#
+# Transition smoothness: while lightdm restarts, the panel driver resets the
+# backlight to its default (736) on power-on, which lights a *black* panel
+# before the session has rendered anything. Combined with qtmir applying the
+# display config, this reads as a visible flicker. To avoid it we keep BOTH
+# panels forced to 0 (black) during the whole restart, and only light the
+# target panel once its output is actually enabled/rendering.
+set -u
+
+LIGHTS_ONLY=0
+if [ "${1:-}" = "--lights-only" ]; then
+    LIGHTS_ONLY=1
+    shift
+fi
+
+MODE="${1:-}"
+case "$MODE" in
+    front|back) ;;
+    *) echo "usage: $0 [--lights-only] front|back" >&2; exit 2 ;;
+esac
+
+PUID=$(id -u phablet)
+MODE_FILE=/home/phablet/.config/nubia-screen-mode
+bl_path() {
+    if [ -e "/run/nubia/backlight/$1/brightness" ]; then
+        echo "/run/nubia/backlight/$1/brightness"
+    else
+        echo "/sys/class/backlight/$1-backlight/brightness"
+    fi
+}
+P0=$(bl_path panel0)
+P1=$(bl_path panel1)
+
+# Target output id in the session compositor: front=Output 1, back=Output 2.
+if [ "$MODE" = back ]; then
+    A_ON=panel1; A_OFF=panel0; TARGET_OUT=2
+else
+    A_ON=panel0; A_OFF=panel1; TARGET_OUT=1
+fi
+ON_SYS=$(bl_path "$A_ON")
+OFF_SYS=$(bl_path "$A_OFF")
+
+printf '%s\n' "$MODE" > "$MODE_FILE"
+chown phablet:phablet "$MODE_FILE"
+
+blackout() {
+    echo 0 > "$P0" 2>/dev/null || true
+    echo 0 > "$P1" 2>/dev/null || true
+}
+
+# True once the target output reports "enabled" in the session compositor,
+# i.e. content is about to render. Run as the session user (mir socket).
+target_enabled() {
+    su phablet -c "XDG_RUNTIME_DIR=/run/user/$PUID mirout /run/user/$PUID/mir_socket" 2>/dev/null \
+        | grep -A1 "^Output $TARGET_OUT:" | grep -q enabled
+}
+
+if [ "$LIGHTS_ONLY" -eq 0 ]; then
+    # Start dark: kill any residual glow before the compositor dies.
+    blackout
+    systemctl restart lightdm
+
+    # Wait for the (new) session Mir socket.
+    for _ in $(seq 1 120); do
+        [ -S "/run/user/$PUID/mir_socket" ] && break
+        sleep 0.5
+    done
+
+    # Keep both panels black until the target output is enabled/rendering.
+    # The panel driver can reset brightness to 736 in this window; a 0.1 s
+    # interval clips any such glow to ~100 ms. Cap ~20 s so a
+    # misconfiguration never leaves the screen dark forever.
+    for _ in $(seq 1 200); do
+        blackout
+        target_enabled && break
+        sleep 0.1
+    done
+    # One more blackout + short settle so the final frame is on screen before
+    # we raise the backlight.
+    blackout
+    sleep 1
+fi
+
+# Light the target panel. The inactive panel's driver can still reset to its
+# default (736) shortly after power-on; retry until the requested state sticks
+# (cap ~8s) to survive late resets.
+apply_lights() {
+    for _ in $(seq 1 8); do
+        echo 736 > "$ON_SYS"  2>/dev/null || true
+        echo 0   > "$OFF_SYS" 2>/dev/null || true
+        sleep 1
+        on=$(cat "$ON_SYS"  2>/dev/null)
+        off=$(cat "$OFF_SYS" 2>/dev/null)
+        if [ "$on" = 736 ] && [ "$off" = 0 ]; then
+            break
+        fi
+    done
+}
+
+apply_lights

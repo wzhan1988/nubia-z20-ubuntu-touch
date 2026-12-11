@@ -9,17 +9,24 @@ musicdl 播放守护进程。
     所以应用被挂起时它照样能在 PulseAudio 上出声。
 
 职责：
-    只做「播一个本地文件」这一件事，外加播放/暂停/seek/音量/进度。
-    远程曲目由后端（Flask 的 /api/prepare）先落成本地缓存文件，
-    这里拿到的永远是 file:// URI，不依赖任何会被冻结的进程。
+    播放/暂停/seek/音量/进度，并在 EOS 时按前端同步来的播放列表自动切歌。
+    远程曲目的 uri 和请求头由前端先经后端 /api/prepare 解析好再传进来，
+    守护进程本身不依赖任何会被冻结的进程。
 
 控制面：
     HTTP 127.0.0.1:8810（只监听回环，CORS 放开给 webview 用）
-      GET  /status            -> {state, position, duration, volume, ended, error}
-      POST /play   {uri, position}
+      GET  /status            -> {state, position, duration, volume, ended, error,
+                                  uri, token, index, queue_len}
+      POST /play   {uri, position, headers, token}
+      POST /queue  {items:[{token,uri,headers}], current}
       POST /pause | /resume | /stop
       POST /seek   {position}
       POST /volume {value}
+
+后台自动切歌：
+    应用被 SIGSTOP 后网页脚本不再运行，无法处理 <audio> 的 ended。
+    所以前端在起播时把整条播放列表（已解析好的 uri+headers）同步到 /queue，
+    守护进程在 EOS 时自动播下一首；应用恢复后再按 /status 里的 token 对齐 UI。
 '''
 import json
 import os
@@ -44,11 +51,16 @@ STATE = {
     'duration': 0.0,
     'volume': 0.75,
     'uri': '',
+    'token': '',             # 当前曲目 token（前端恢复时据此对齐 UI）
+    'index': -1,             # 当前曲目在 QUEUE 里的下标
+    'queue_len': 0,
     'error': '',
     'ended': 0,              # 自增计数：前端用它判断「这一次」播完了
 }
 LOCK = threading.Lock()
 PENDING_SEEK = [None]       # 单位秒；等 preroll 完成后执行
+# 播放列表队列（前端在起播时整体同步过来），EOS 时由守护进程自行前进
+QUEUE = []
 
 
 def log(*args):
@@ -104,15 +116,40 @@ def _set_state(state):
     player.set_state(state)
 
 
+def _start_playback(uri, seek=0.0, headers=None):
+    '''切到指定 uri 并开始播放（/play 与 EOS 自动下一首共用）。'''
+    HEADERS.clear()
+    if isinstance(headers, dict):
+        HEADERS.update({str(k): str(v) for k, v in headers.items() if v})
+    PENDING_SEEK[0] = seek if seek > 0.5 else None
+    player.set_state(Gst.State.NULL)
+    player.set_property('uri', uri)
+    player.set_state(Gst.State.PLAYING)
+
+
 def _on_message(_bus, msg):
     t = msg.type
     if t == Gst.MessageType.EOS:
         log('EOS')
+        nxt = None
         with LOCK:
             STATE['state'] = 'stopped'
             STATE['ended'] += 1
             STATE['position'] = STATE['duration']
-        _set_state(Gst.State.NULL)
+            idx = STATE.get('index', -1)
+            # 与网页端的 step(1) 一致：播完自动下一首，列表末尾回到第一首
+            if QUEUE and idx >= 0:
+                nidx = (idx + 1) % len(QUEUE)
+                nxt = dict(QUEUE[nidx])
+                nxt['index'] = nidx
+                STATE.update(index=nidx, token=nxt.get('token') or '',
+                             uri=nxt.get('uri') or '', error='',
+                             position=0.0, duration=0.0, state='playing')
+        if nxt:
+            _start_playback(nxt.get('uri') or '', 0.0, nxt.get('headers') or {})
+            log('auto next ->', nxt.get('token') or nxt.get('uri'))
+        else:
+            _set_state(Gst.State.NULL)
     elif t == Gst.MessageType.ERROR:
         err, dbg = msg.parse_error()
         log('ERROR', err.message, dbg)
@@ -203,21 +240,64 @@ class Handler(BaseHTTPRequestHandler):
             uri = data.get('uri') or ''
             seek = float(data.get('position') or 0)
             hdrs = data.get('headers') or {}
+            token = str(data.get('token') or '')
             if not uri:
                 self._send({'error': 'no uri'}, 400)
                 return
-            HEADERS.clear()
-            if isinstance(hdrs, dict):
-                HEADERS.update({str(k): str(v) for k, v in hdrs.items() if v})
             with LOCK:
+                idx = -1
+                for i, it in enumerate(QUEUE):
+                    if token and it.get('token') == token:
+                        idx = i
+                        break
+                if idx < 0:
+                    for i, it in enumerate(QUEUE):
+                        if it.get('uri') == uri:
+                            idx = i
+                            break
                 STATE.update(state='playing', error='', position=0.0, duration=0.0,
-                             uri=uri)
-            PENDING_SEEK[0] = seek if seek > 0.5 else None
-            player.set_state(Gst.State.NULL)
-            player.set_property('uri', uri)
-            player.set_state(Gst.State.PLAYING)
-            log('play', uri, 'seek', seek)
-            self._send({'ok': True})
+                             uri=uri, token=token, index=idx)
+            _start_playback(uri, seek, hdrs if isinstance(hdrs, dict) else {})
+            log('play', uri, 'token', token, 'seek', seek)
+            self._send({'ok': True, 'index': idx})
+
+        elif path == '/queue':
+            items = data.get('items') or []
+            current = str(data.get('current') or '')
+            clean = []
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                uri = it.get('uri') or ''
+                if not uri:
+                    continue
+                clean.append({
+                    'token': str(it.get('token') or ''),
+                    'uri': str(uri),
+                    'headers': it.get('headers') if isinstance(it.get('headers'), dict) else {},
+                })
+            with LOCK:
+                QUEUE[:] = clean
+                idx = -1
+                for i, it in enumerate(clean):
+                    if current and it['token'] == current:
+                        idx = i
+                        break
+                if idx < 0 and STATE.get('uri'):
+                    # current 还没传上来（应用刚恢复）时按正在播的 uri 对齐
+                    for i, it in enumerate(clean):
+                        if it['uri'] == STATE['uri']:
+                            idx = i
+                            break
+                STATE['queue_len'] = len(clean)
+                if idx >= 0:
+                    STATE['index'] = idx
+                    if clean[idx]['token']:
+                        STATE['token'] = clean[idx]['token']
+                elif current:
+                    STATE['index'] = -1
+            self._send({'ok': True, 'index': idx, 'queue_len': len(clean)})
+
         elif path == '/pause':
             player.set_state(Gst.State.PAUSED)
             with LOCK:
@@ -231,7 +311,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/stop':
             player.set_state(Gst.State.NULL)
             with LOCK:
-                STATE.update(state='stopped', position=0.0, uri='')
+                STATE.update(state='stopped', position=0.0, uri='',
+                             token='', index=-1)
                 STATE['ended'] += 1
             self._send({'ok': True})
         elif path == '/seek':

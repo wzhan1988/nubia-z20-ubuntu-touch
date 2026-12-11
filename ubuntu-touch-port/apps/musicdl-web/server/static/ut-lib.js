@@ -212,10 +212,6 @@
   function open(tab) {
     drawer.classList.add('open');
     if (tab) activate(tab); else render();
-    var lp = document.getElementById('lyricsPanel');
-    if (lp) lp.classList.remove('open');
-    var lt = document.getElementById('lyricsToggle');
-    if (lt) lt.classList.remove('on');
   }
 
   function close() {

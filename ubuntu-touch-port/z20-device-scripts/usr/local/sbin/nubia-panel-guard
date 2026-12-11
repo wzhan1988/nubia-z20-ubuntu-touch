@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# nubia-panel-guard
+#
+# Two jobs, both derived from the active screen mode file:
+#
+# 1. Touch: EVIOCGRAB the touch device of the INACTIVE panel so libinput
+#    (lomiri) receives no events from it. In single-screen mode every active
+#    touch device maps to the one used output, so without this the dark panel
+#    would still drive the UI on the lit panel.
+#       mode == 'back'  -> grab front_touch  (only second_touch drives UI)
+#       mode == 'front' -> grab second_touch (only front_touch  drives UI)
+#
+# 2. Backlight: force the INACTIVE panel's backlight to 0 on a tight loop
+#    (~40 ms). The panel driver resets brightness to its default (736) on
+#    power-on, and those resets can arrive in bursts for ~10s *after*
+#    nubia-screen-apply has finished. A 1 s interval lets the dark panel
+#    glow for up to ~1 s per reset (visible flicker on the "off" screen);
+#    an ~40 ms interval catches the reset early in its brightness ramp and
+#    keeps any glow well below perception.
+#    The ACTIVE panel is left alone so any brightness control still works.
+
+import os
+import time
+import fcntl
+import signal
+
+MODE_FILE = os.environ.get('NUBIA_MODE_FILE',
+                           '/home/phablet/.config/nubia-screen-mode')
+FRONT_NAME = 'front_touch'
+BACK_NAME = 'second_touch'
+def bl_path(panel):
+    p = '/run/nubia/backlight/%s/brightness' % panel
+    if os.path.exists(p):
+        return p
+    return '/sys/class/backlight/%s-backlight/brightness' % panel
+
+
+BACKLIGHT = {
+    'front': bl_path('panel0'),
+    'back':  bl_path('panel1'),
+}
+
+# _IOW('E', 0x90, int)  -- sizeof(int)==4
+EVIOCGRAB = 0x40044590
+
+g_fd = None
+g_target = None
+g_stop = False
+
+
+def on_signal(signum, frame):
+    global g_stop
+    g_stop = True
+
+
+def find_event_by_name(name):
+    base = '/sys/class/input'
+    try:
+        entries = os.listdir(base)
+    except OSError:
+        return None
+    for ent in entries:
+        if not ent.startswith('event'):
+            continue
+        p = os.path.join(base, ent, 'device', 'name')
+        try:
+            with open(p) as f:
+                if f.read().strip() == name:
+                    return os.path.join('/dev/input', ent)
+        except OSError:
+            pass
+    return None
+
+
+def grab(node):
+    fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        fcntl.ioctl(fd, EVIOCGRAB, 1)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def release(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.ioctl(fd, EVIOCGRAB, 0)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def read_mode():
+    try:
+        with open(MODE_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def drain(fd):
+    try:
+        while True:
+            os.read(fd, 4096)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def target_touch(mode):
+    if mode == 'back':
+        return FRONT_NAME
+    if mode == 'front':
+        return BACK_NAME
+    return None
+
+
+def read_bl(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def enforce_backlight(mode):
+    # Force only the inactive panel to 0; leave the active panel untouched.
+    inactive = 'back' if mode == 'front' else ('front' if mode == 'back' else None)
+    if not inactive:
+        return
+    path = BACKLIGHT[inactive]
+    if read_bl(path) != '0':
+        try:
+            with open(path, 'w') as f:
+                f.write('0')
+        except OSError:
+            pass
+
+
+def main():
+    global g_fd, g_target, g_stop
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    while not g_stop and not os.path.exists(MODE_FILE):
+        time.sleep(1)
+
+    while not g_stop:
+        mode = read_mode()
+
+        # --- touch grab ---
+        target = target_touch(mode)
+        if target != g_target:
+            release(g_fd)
+            g_fd = None
+            g_target = None
+            if target:
+                node = find_event_by_name(target)
+                if node:
+                    try:
+                        g_fd = grab(node)
+                        g_target = target
+                    except OSError:
+                        g_fd = None
+        if g_fd is not None:
+            if not drain(g_fd):
+                release(g_fd)
+                g_fd = None
+                g_target = None
+
+        # --- backlight enforcement ---
+        enforce_backlight(mode)
+
+        # Tight interval so late power-on resets of the inactive panel are
+        # clipped to ~40 ms instead of glowing for up to a full second.
+        time.sleep(0.04)
+
+    release(g_fd)
+
+
+if __name__ == '__main__':
+    main()

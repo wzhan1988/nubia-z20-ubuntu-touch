@@ -4,7 +4,7 @@
    在 Ubuntu Touch 上，应用退到后台时整组进程会被 SIGSTOP，网页里的 <audio>
    必然断声。所以真机上把播放交给一个独立的守护进程（127.0.0.1:8810，
    systemd user service，不在应用 cgroup 里），这里用 <audio> 的同一套 API
-   把它包起来，app.js / ut-player.js / ut-lyrics.js 都不用改调用方式。
+   把它包起来，app.js / ut-player.js 都不用改调用方式。
 
    桌面浏览器（无 QtWebEngine）或守护进程没起来时，返回 null，
    调用方继续用原生的 <audio>，行为不变。
@@ -33,6 +33,7 @@
 
   function RemotePlayer() {
     this._uri = '';
+    this._token = '';
     this._pos = 0;
     this._dur = 0;
     this._state = 'stopped';
@@ -53,11 +54,14 @@
     if (!arr) return;
     this._listeners[type] = arr.filter(function (f) { return f !== fn; });
   };
-  RemotePlayer.prototype._emit = function (type) {
+  RemotePlayer.prototype._emit = function (type, extra) {
     var arr = this._listeners[type];
     if (!arr) return;
+    var self = this;
     arr.slice().forEach(function (fn) {
-      try { fn({ type: type, target: this }); } catch (e) { /* 忽略 */ }
+      var ev = { type: type, target: self };
+      if (extra) for (var k in extra) ev[k] = extra[k];
+      try { fn(ev); } catch (e) { /* 忽略 */ }
     });
   };
 
@@ -101,12 +105,17 @@
     this._startAt = 0;
     this._pos = start;
     return call('/play', { uri: this._uri, position: start,
-                           headers: this._headers || {} })
+                           headers: this._headers || {},
+                           token: this._token || '' })
       .then(function () {
         self._state = 'playing';
         self._emit('play');
         return true;
       });
+  };
+  // 把整条播放列表同步给守护进程：应用被挂起时由它负责自动切下一首
+  RemotePlayer.prototype.setQueue = function (items, current) {
+    return call('/queue', { items: items || [], current: current || '' });
   };
   RemotePlayer.prototype.pause = function () {
     this._state = 'paused';
@@ -122,10 +131,21 @@
       call('/status').then(function (s) {
         self._fails = 0;
         var prev = self._state;
+        var prevToken = self._token;
         self._pos = Number(s.position) || 0;
         self._dur = Number(s.duration) || 0;
         self._state = s.state || 'stopped';
         if (typeof s.volume === 'number') self._vol = s.volume;
+        if (s.uri) self._uri = s.uri;
+        // 只在真正有播放态时认 token：守护进程已停止时残留的 token 不能覆盖
+        // 应用冷启动时保存的续播曲目
+        if (s.token && (self._state === 'playing' || self._state === 'paused')) {
+          self._token = s.token;
+          if (self._token !== prevToken) {
+            self._emit('trackchange', { token: self._token,
+                                        detail: { token: self._token } });
+          }
+        }
 
         if (self._dur > 0 && !self._meta) {
           self._meta = true;

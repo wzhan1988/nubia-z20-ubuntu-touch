@@ -19,6 +19,9 @@ let sources = [];
 const lib = { playlist: [], downloads: [], history: [], state: {} };
 let plIds = new Set();
 let resume = null;                 // {id, position}：上次退出时没播完的曲目
+let pendingAudioToken = null;      // 应用恢复时守护进程已切歌，等库加载后再对齐 UI
+let queueSyncSig = '';             // 已同步给守护进程的队列指纹
+let queueSyncSeq = 0;
 
 /* ------------------------------------------------------------------ */
 /* sources / chips                                                     */
@@ -130,6 +133,7 @@ function addRow(t) {
   const cover = t.cover_url
     ? `<img src="/api/cover/${t.token}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'"><span class="ph" style="display:none">♪</span>`
     : `<span class="ph">♪</span>`;
+  const dl = !!(t.downloaded || downloadedEntry(t));
   li.innerHTML = `
     <div class="r-cover">
       ${cover}
@@ -146,7 +150,7 @@ function addRow(t) {
     <div class="r-act">
       <button class="a-play" title="播放">${ICON_PLAY}</button>
       <button class="a-add${t.inList ? ' on' : ''}" title="${t.inList ? '已在播放列表' : '加入播放列表'}">${ICON_ADD}</button>
-      <button class="a-dl" title="下载">${ICON_DL}</button>
+      <button class="a-dl${dl ? ' on' : ''}" title="${dl ? '已下载' : '下载'}">${ICON_DL}</button>
     </div>`;
   li.querySelector('.a-play').onclick = (e) => { e.stopPropagation(); play(t.token); };
   li.querySelector('.a-add').onclick = (e) => {
@@ -154,7 +158,11 @@ function addRow(t) {
     if (plIds.has(t.token)) { openLibrary('playlist'); return; }
     addToPlaylist(t.token, false);
   };
-  li.querySelector('.a-dl').onclick = (e) => { e.stopPropagation(); startDownload(t.token, e.currentTarget); };
+  li.querySelector('.a-dl').onclick = (e) => {
+    e.stopPropagation();
+    if (t.downloaded || downloadedEntry(t)) { toast('已下载', t.song_name); return; }
+    startDownload(t.token, e.currentTarget);
+  };
   li.ondblclick = () => play(t.token);
   $('#results').appendChild(li);
 }
@@ -168,6 +176,19 @@ const esc = (s) => (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 /* ------------------------------------------------------------------ */
 /* library mirror                                                      */
 /* ------------------------------------------------------------------ */
+function songKey(name, artist) {
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return norm(name) + '\u0000' + norm(artist);
+}
+
+// 搜索结果的 token 每次都会变，判断「是否已下载」只能按歌名 + 艺人匹配下载历史
+function downloadedEntry(t) {
+  if (!t) return null;
+  if (t.local) return t;
+  const key = songKey(t.song_name, t.singers);
+  return lib.downloads.find(e => songKey(e.song_name, e.singers) === key) || null;
+}
+
 function applyLibrary(snap) {
   if (!snap) return;
   lib.playlist = snap.playlist || [];
@@ -184,6 +205,14 @@ function applyLibrary(snap) {
 
   markRows();
   if (window.__utLib && window.__utLib.render) window.__utLib.render();
+
+  // 应用恢复时守护进程可能已经自动切歌，库/曲目加载完后对齐 UI
+  if (REMOTE_PLAYER && pendingAudioToken && tracks.has(pendingAudioToken)) {
+    const id = pendingAudioToken;
+    pendingAudioToken = null;
+    applyAudioToken(id);
+  }
+  syncDaemonQueue();
 }
 
 async function fetchLibrary() {
@@ -243,11 +272,20 @@ async function removeDownload(id) {
 
 function markRows() {
   document.querySelectorAll('.row').forEach(r => {
-    const btn = r.querySelector('.a-add');
-    if (!btn) return;
-    const has = plIds.has(r.dataset.token);
-    btn.classList.toggle('on', has);
-    btn.title = has ? '已在播放列表' : '加入播放列表';
+    const t = tracks.get(r.dataset.token);
+    if (!t) return;
+    const addBtn = r.querySelector('.a-add');
+    if (addBtn) {
+      const has = plIds.has(r.dataset.token);
+      addBtn.classList.toggle('on', has);
+      addBtn.title = has ? '已在播放列表' : '加入播放列表';
+    }
+    const dlBtn = r.querySelector('.a-dl');
+    if (dlBtn) {
+      const dl = !!(t.downloaded || downloadedEntry(t));
+      dlBtn.classList.toggle('on', dl);
+      dlBtn.title = dl ? '已下载' : '下载';
+    }
   });
 }
 
@@ -304,6 +342,44 @@ async function prepareUri(token) {
   return r;
 }
 
+// 把整条播放列表一次性解析好同步给守护进程：锁屏/退后台后由它自动切下一首
+async function syncDaemonQueue() {
+  if (!REMOTE_PLAYER || !audio.setQueue) return;
+  // 正在播放时以守护进程实际 token 为准（应用刚恢复、currentToken 还是旧值）
+  let cur = currentToken || '';
+  if (REMOTE_PLAYER && audio._token && !audio.paused) cur = audio._token;
+  const ids = queue.slice();
+  if (cur && ids.indexOf(cur) < 0) ids.unshift(cur);
+  if (!ids.length) {
+    // 播放列表被清空时要显式告诉守护进程，否则它还会按旧队列继续切歌
+    if (queueSyncSig !== '|') {
+      try { await audio.setQueue([], ''); queueSyncSig = '|'; } catch (e) { /* 忽略 */ }
+    }
+    return;
+  }
+  const sig = cur + '|' + ids.join(',');
+  if (sig === queueSyncSig) return;
+  const seq = ++queueSyncSeq;
+  let items = [];
+  try {
+    const r = await fetch('/api/prepare_batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokens: ids })
+    }).then(res => res.json());
+    if (seq !== queueSyncSeq) return;
+    items = (r.items || []).map(it => ({
+      token: it.token, uri: it.uri, headers: it.headers || {}
+    }));
+  } catch (e) {
+    return;
+  }
+  if (!items.length) return;
+  try {
+    await audio.setQueue(items, cur);
+    if (seq === queueSyncSeq) queueSyncSig = sig;
+  } catch (e) { /* 守护进程没起来时忽略，下次播放会再试 */ }
+}
+
 async function play(token, opts) {
   const t = tracks.get(token);
   if (!t) return;
@@ -341,7 +417,9 @@ async function play(token, opts) {
     audio.src = r.uri;
     audio._headers = r.headers || null;    // 代理专用：远端流要带 UA/Referer
     audio._startAt = seek;                 // 代理专用：第一次 play 的起播位置
+    audio._token = token;                  // 代理专用：告诉守护进程当前曲目
     await audio.play();
+    syncDaemonQueue();                     // 锁屏后由守护进程按队列自动切歌
   } catch (err) {
     if (err && err.message === 'cancelled') return;
     syncPlayIcon(false);
@@ -381,6 +459,8 @@ $('#playBtn').onclick = () => {
 $('#prevBtn').onclick = () => step(-1);
 $('#nextBtn').onclick = () => step(1);
 audio.addEventListener('ended', () => {
+  // 真机由守护进程按已同步的队列自动切歌；网页端再切一次会跳两首
+  if (REMOTE_PLAYER) return;
   if (!queue.length) return;
   if (queue.length === 1) { play(queue[0]); return; }
   step(1);
@@ -391,6 +471,28 @@ audio.addEventListener('play', () => {
   if (currentToken) recordHistory(currentToken);
 });
 audio.addEventListener('pause', () => { syncPlayIcon(false); saveState(true); });
+
+// 守护进程在锁屏/后台自动切歌后，恢复时按它上报的 token 更新界面
+audio.addEventListener('trackchange', (e) => {
+  const id = (e && e.detail && e.detail.token) || (e && e.token) || '';
+  if (!id) return;
+  if (tracks.has(id)) applyAudioToken(id);
+  else pendingAudioToken = id;   // 库还没加载完，等 applyLibrary 再对齐
+});
+
+function applyAudioToken(id) {
+  if (!id || id === currentToken) return;
+  const t = tracks.get(id);
+  if (!t) return;
+  currentToken = id;
+  resume = null;
+  setNowPlaying(t);
+  syncPlayIcon(!audio.paused);
+  loadLyrics(id);
+  recordHistory(id);
+  saveState(true);
+  syncDaemonQueue();
+}
 
 function syncPlayIcon(playing) {
   // ut.css 里有 [hidden]{display:none!important}，行内 display 盖不住，必须切 hidden 属性。
@@ -518,6 +620,7 @@ let lyricActive = -1;
 async function loadLyrics(token) {
   lyricLines = []; lyricActive = -1;
   const scroll = $('#lyricsScroll');
+  if (!scroll) return;
   scroll.innerHTML = '<div class="empty">加载歌词…</div>';
   try {
     const { lyric } = await fetch(`/api/lyric/${token}`).then(r => r.json());
@@ -553,23 +656,19 @@ function syncLyric(c) {
   if (idx === lyricActive) return;
   lyricActive = idx;
   const scroll = $('#lyricsScroll');
+  if (!scroll) return;
   scroll.querySelectorAll('.lr.active').forEach(e => e.classList.remove('active'));
   const el = scroll.querySelector(`.lr[data-i="${idx}"]`);
   if (el) {
     el.classList.add('active');
-    if ($('#lyricsPanel').classList.contains('open')) {
+    // 歌词已整合进播放页：播放页展开时才需要跟随滚动
+    const npView = document.getElementById('ut-np');
+    if (npView && npView.classList.contains('open')) {
       const top = el.offsetTop - scroll.clientHeight / 2 + el.clientHeight / 2;
       scroll.scrollTo({ top, behavior: 'smooth' });
     }
   }
 }
-$('#lyricsToggle').onclick = () => {
-  const p = $('#lyricsPanel');
-  p.classList.toggle('open');
-  $('#lyricsToggle').classList.toggle('on', p.classList.contains('open'));
-  if (p.classList.contains('open')) closeLibrary();
-};
-$('#lyricsClose').onclick = () => { $('#lyricsPanel').classList.remove('open'); $('#lyricsToggle').classList.remove('on'); };
 
 /* ------------------------------------------------------------------ */
 /* downloads                                                           */
@@ -585,6 +684,11 @@ document.body.appendChild(fab);
 async function startDownload(token, btn) {
   const t = tracks.get(token);
   if (!t) return;
+  if (t.downloaded || downloadedEntry(t)) {
+    if (btn) { btn.classList.add('on'); btn.title = '已下载'; }
+    toast('已下载', t.song_name);
+    return;
+  }
   if (btn) btn.classList.add('busy');
   try {
     const res = await fetch('/api/download', {
@@ -592,8 +696,20 @@ async function startDownload(token, btn) {
       body: JSON.stringify({ token })
     }).then(r => r.json());
     if (res.error) { toast(res.error); if (btn) btn.classList.remove('busy'); return; }
+    if (res.already === 'downloaded') {
+      t.downloaded = true;
+      if (btn) { btn.classList.remove('busy'); btn.classList.add('on'); btn.title = '已下载'; }
+      toast('已下载', t.song_name);
+      fetchLibrary();
+      return;
+    }
+    if (res.already === 'downloading') {
+      if (btn) btn.classList.remove('busy');
+      toast('正在下载中', t.song_name);
+      return;
+    }
     const item = addDlItem(t);
-    trackDownload(res.download_id, item, btn);
+    trackDownload(res.download_id, item, btn, t);
   } catch {
     toast('下载启动失败'); if (btn) btn.classList.remove('busy');
   }
@@ -612,7 +728,7 @@ function addDlItem(t) {
   return li;
 }
 
-function trackDownload(id, item, btn) {
+function trackDownload(id, item, btn, t) {
   const es = new EventSource(`/api/download/${id}/progress`);
   es.addEventListener('progress', (ev) => {
     const d = JSON.parse(ev.data);
@@ -651,6 +767,12 @@ function trackDownload(id, item, btn) {
       if (dlCount > 0) { dlCount--; fab.querySelector('.badge').textContent = dlCount; if (!dlCount) fab.classList.remove('has'); }
       const dir = (d.path || '').replace(/\/[^/]+$/, '');
       toast('已保存 ' + (d.name || ''), dir ? shortPath(dir) : '已保存到本地');
+      // 同一首歌（可能来自不同音源）都标记为已下载，避免再次点下载
+      if (t) {
+        const key = songKey(t.song_name, t.singers);
+        tracks.forEach(x => { if (songKey(x.song_name, x.singers) === key) x.downloaded = true; });
+        markRows();
+      }
       // 下载完成即写进「下载历史」，之后可以直接本地播放
       fetchLibrary();
       setTimeout(() => { if (item.isConnected) item.remove(); }, 1200);
@@ -747,6 +869,13 @@ window.MDL = {
     syncPlayIcon(false);
     loadLyrics(st.current).then(() => { if (pos > 1) syncLyric(pos); });
   }
+
+  // 应用被挂起期间守护进程可能已经自动播到下一首，恢复后以守护进程为准
+  if (REMOTE_PLAYER && audio._token && !audio.paused && tracks.has(audio._token)) {
+    applyAudioToken(audio._token);
+  }
+  // 第一次 /status 回来后再对齐一次队列下标（启动时 syncDaemonQueue 可能还没拿到 token）
+  if (REMOTE_PLAYER) setTimeout(syncDaemonQueue, 900);
 
   loadSources();
 })();

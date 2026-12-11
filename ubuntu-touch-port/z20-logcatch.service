@@ -1,0 +1,17 @@
+[Unit]
+Description=Z20 boot log capture (dmesg + journal + lightdm + Android logcat)
+After=z20-userdata-setup.service local-fs.target
+Requires=z20-userdata-setup.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/z20-logcatch.sh
+Restart=always
+RestartSec=2
+KillMode=control-group
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
