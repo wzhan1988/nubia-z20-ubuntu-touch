@@ -80,6 +80,16 @@ MainView {
     property double lastRefresh: 0
 
     function syncPeers(list) {
+        // 过滤掉「很久没广播过、也没配对」的残留记录，避免设备列表里堆假设备
+        var nowTs = Date.now()
+        var visible = []
+        for (var i = 0; i < (list || []).length; i++) {
+            var it = list[i]
+            var seen = nowTs - (it.lastSeen || 0)
+            if ((it.token || "") === "" && seen > 30 * 60 * 1000) continue
+            visible.push(it)
+        }
+        list = visible
         if (peersModel.count !== list.length) {
             peersModel.clear()
             for (var i = 0; i < list.length; i++) peersModel.append(flatPeer(list[i]))
