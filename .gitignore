@@ -49,3 +49,6 @@ ubuntu-touch-port/tools/edl-code/fastpwn.exe
 *.pyc
 __pycache__/
 .DS_Store
+
+# Python venv（工具链本地环境，不入库）
+ubuntu-touch-port/tools/edl-venv/
