@@ -694,10 +694,11 @@ struct Index {
       })
     }
     .width('100%')
-    // 底部留白跟系统手势条（8 + navInset），原来写死 30 会显得悬空
-    .padding({ left: 10, right: 10, top: 9, bottom: this.navInset > 0 ? Math.max(10, this.navInset - 16) : 10 })
+    .padding({ left: 10, right: 10, top: 8, bottom: 4 })
     .backgroundColor(CARD)
     .border({ width: { top: 1 }, color: LINE })
+    // 白底铺进系统手势区：否则窗口底边以上是栏、以下是系统色，中间会空出突兀的一块
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
   // ------------------------------------------------------------ 设置页
