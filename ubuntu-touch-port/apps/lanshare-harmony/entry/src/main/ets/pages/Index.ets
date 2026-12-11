@@ -65,8 +65,36 @@ struct Index {
   }
 
   private sync(): void {
-    this.peers = Store.i.peers.slice();
-    this.msgs = Store.i.msgs.slice();
+    // 深拷贝：ArkUI 只有数组/元素引用变化才会重绘，直接 slice() 会复用同一批对象
+    this.peers = Store.i.peers.map((p: PeerInfo): PeerInfo => {
+      const c: PeerInfo = {
+        id: p.id,
+        name: p.name,
+        plat: p.plat,
+        ip: p.ip,
+        port: p.port,
+        lastSeen: p.lastSeen,
+        token: p.token
+      };
+      return c;
+    });
+    this.msgs = Store.i.msgs.map((m: Msg): Msg => {
+      const c: Msg = new Msg();
+      c.mid = m.mid;
+      c.seq = m.seq;
+      c.dir = m.dir;
+      c.kind = m.kind;
+      c.text = m.text;
+      c.fname = m.fname;
+      c.fsize = m.fsize;
+      c.fmime = m.fmime;
+      c.fpath = m.fpath;
+      c.peerId = m.peerId;
+      c.peerName = m.peerName;
+      c.ts = m.ts;
+      c.state = m.state;
+      return c;
+    });
     this.me = Store.i.me();
   }
 
@@ -384,7 +412,7 @@ struct Index {
           ListItem() {
             this.bubble(m)
           }
-        }, (m: Msg): string => `${m.seq}`)
+        }, (m: Msg): string => `${m.seq}_${m.state}`)
       }
       .layoutWeight(1)
       .width('100%')
