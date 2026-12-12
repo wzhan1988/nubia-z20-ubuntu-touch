@@ -1,11 +1,13 @@
 #!/bin/sh
 # z20-brightness-check
 #
-# 开机自检并修复主屏背光链路，避免出现「系统在跑但屏幕全黑」：
+# 开机自检并修复主屏背光/自动亮度链路：
 #   1. repowerd 需要 /sys/class/backlight/panel0-backlight 才能控制亮度，
 #      而 /sys/class/backlight 被 ut-backlight-fix 用 tmpfs 遮蔽，
 #      这里确保指向 /run/nubia/backlight/panel0 的符号链接存在。
 #   2. 若活动面板已上电（dpms=On）但亮度为 0，写入安全默认值 736。
+#   3. 按 gsettings auto-brightness 的值同步 repowerd 自动亮度使能状态
+#      （repowerd 重启后该状态不持久，不同步则自动亮度等于没开）。
 # 只修「异常为 0」的情况，不覆盖用户正常设置的亮度。
 
 MODE_FILE=/home/phablet/.config/nubia-screen-mode
@@ -13,6 +15,7 @@ SYS=/sys/class/backlight
 P0=/run/nubia/backlight/panel0/brightness
 P1=/run/nubia/backlight/panel1/brightness
 DEFAULT=736
+UNITY_SCREEN="--system --dest com.canonical.Unity.Screen --object-path /com/canonical/Unity/Screen"
 
 # 1. 修复 repowerd 可见的背光节点（幂等）
 if [ -d "$SYS" ] && [ ! -e "$SYS/panel0-backlight" ]; then
@@ -44,6 +47,21 @@ dpms=$(cat "$DRM" 2>/dev/null)
 val=$(cat "$ACT" 2>/dev/null)
 if [ "$dpms" = "On" ] && [ "$val" = "0" ]; then
     echo "$DEFAULT" > "$ACT" 2>/dev/null || true
+fi
+
+# 4. 把用户的自动亮度开关同步给 repowerd（开机后 repowerd 默认未启用）
+UID_PHABLET=$(id -u phablet 2>/dev/null) || UID_PHABLET=32011
+RUNTIME=/run/user/$UID_PHABLET
+i=0
+while [ $i -lt 60 ] && [ ! -S "$RUNTIME/bus" ]; do
+    sleep 1
+    i=$((i + 1))
+done
+if [ -S "$RUNTIME/bus" ]; then
+    auto=$(su phablet -c "XDG_RUNTIME_DIR=$RUNTIME gsettings get com.lomiri.touch.system auto-brightness" 2>/dev/null)
+    if [ "$auto" = "true" ]; then
+        gdbus call $UNITY_SCREEN --method com.canonical.Unity.Screen.userAutobrightnessEnable true >/dev/null 2>&1 || true
+    fi
 fi
 
 exit 0

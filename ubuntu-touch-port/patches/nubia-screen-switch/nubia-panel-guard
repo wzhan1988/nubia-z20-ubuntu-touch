@@ -28,9 +28,16 @@ MODE_FILE = os.environ.get('NUBIA_MODE_FILE',
                            '/home/phablet/.config/nubia-screen-mode')
 FRONT_NAME = 'front_touch'
 BACK_NAME = 'second_touch'
+def bl_path(panel):
+    p = '/run/nubia/backlight/%s/brightness' % panel
+    if os.path.exists(p):
+        return p
+    return '/sys/class/backlight/%s-backlight/brightness' % panel
+
+
 BACKLIGHT = {
-    'front': '/sys/class/backlight/panel0-backlight/brightness',
-    'back':  '/sys/class/backlight/panel1-backlight/brightness',
+    'front': bl_path('panel0'),
+    'back':  bl_path('panel1'),
 }
 
 # _IOW('E', 0x90, int)  -- sizeof(int)==4

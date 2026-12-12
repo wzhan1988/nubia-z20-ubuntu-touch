@@ -24,17 +24,24 @@ esac
 
 PUID=$(id -u phablet)
 MODE_FILE=/home/phablet/.config/nubia-screen-mode
-P0=/sys/class/backlight/panel0-backlight/brightness
-P1=/sys/class/backlight/panel1-backlight/brightness
+bl_path() {
+    if [ -e "/run/nubia/backlight/$1/brightness" ]; then
+        echo "/run/nubia/backlight/$1/brightness"
+    else
+        echo "/sys/class/backlight/$1-backlight/brightness"
+    fi
+}
+P0=$(bl_path panel0)
+P1=$(bl_path panel1)
 
 # Target output id in the session compositor: front=Output 1, back=Output 2.
 if [ "$MODE" = back ]; then
-    A_ON=panel1-backlight; A_OFF=panel0-backlight; TARGET_OUT=2
+    A_ON=panel1; A_OFF=panel0; TARGET_OUT=2
 else
-    A_ON=panel0-backlight; A_OFF=panel1-backlight; TARGET_OUT=1
+    A_ON=panel0; A_OFF=panel1; TARGET_OUT=1
 fi
-ON_SYS="/sys/class/backlight/$A_ON/brightness"
-OFF_SYS="/sys/class/backlight/$A_OFF/brightness"
+ON_SYS=$(bl_path "$A_ON")
+OFF_SYS=$(bl_path "$A_OFF")
 
 printf '%s\n' "$MODE" > "$MODE_FILE"
 chown phablet:phablet "$MODE_FILE"
