@@ -178,7 +178,7 @@ Item {
             width: Math.max(0, pane.width - units.dp(56))
             text: pane.loading
                   ? "正在加载…"
-                  : "从左上角打开书架\n选择一本小说，或点 ＋ 导入 TXT"
+                  : "点击屏幕中间显示菜单\n选择一本小说，或点 ＋ 导入 TXT"
             color: pane.theme.subtext
             font.pixelSize: units.dp(13)
             horizontalAlignment: Text.AlignHCenter
