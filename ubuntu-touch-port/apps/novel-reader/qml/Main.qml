@@ -53,6 +53,8 @@ MainView {
     property string pendingBookId: ""
     property int pendingChapter: -1
     property int chapterSeq: 0
+    property bool chapterPending: false
+    property int loadingChapterNo: -1
 
     property bool importBusy: false
     property string toastText: ""
@@ -200,11 +202,19 @@ MainView {
             root.pendingPercent = mode === "end" ? 0.99 : 0
             progressTimer.restart()
         }
-        if (book.type === "online")
-            root.showToast("正在加载第 " + (n + 1) + " 章…")
+        root.chapterPending = false
+        chapterLoadingTimer.stop()
+        if (book.type === "online") {
+            // 预抓缓存命中会很快返回，0.6s 后才提示加载，避免闪一下
+            root.chapterPending = true
+            root.loadingChapterNo = n
+            chapterLoadingTimer.restart()
+        }
         api("GET", "/api/book/" + book.id + "/chapter/" + n, null, function(status, data) {
             if (seq !== root.chapterSeq || !root.currentBook || root.currentBook.id !== book.id)
                 return
+            root.chapterPending = false
+            chapterLoadingTimer.stop()
             if (status !== 200 || !data) {
                 reader.loading = false
                 root.showToast("章节加载失败")
@@ -641,5 +651,16 @@ MainView {
         id: progressTimer
         interval: 1200
         onTriggered: root.saveProgressNow()
+    }
+
+    // 网络章节超过 0.6s 还没返回才提示，缓存命中/预抓命中时不打扰
+    Timer {
+        id: chapterLoadingTimer
+        interval: 600
+        repeat: true
+        onTriggered: {
+            if (root.chapterPending)
+                root.showToast("正在加载第 " + (root.loadingChapterNo + 1) + " 章…")
+        }
     }
 }

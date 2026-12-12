@@ -870,6 +870,59 @@ def add_online_book(payload):
     return _shelf_summary(bid)
 
 
+def _cache_online_chapter(bid, meta, idx):
+    """抓取网络章节原始正文并写入缓存（读时再净化）。"""
+    chs = meta.get("chapters") or []
+    src = get_source(meta.get("sourceId") or "")
+    if src is None:
+        raise ValueError("书源已删除，无法加载网络章节")
+    body = book_sources.fetch_content(src, chs[idx].get("url") or "")
+    cache_dir = os.path.join(book_dir(bid), "ch")
+    os.makedirs(cache_dir, exist_ok=True)
+    cache = os.path.join(cache_dir, "%d.txt" % idx)
+    tmp = cache + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(body)
+    os.replace(tmp, cache)
+    return body
+
+
+_prefetch_lock = threading.Lock()
+_prefetch_pending = set()
+
+
+def prefetch_next_chapter(bid, meta, idx):
+    """后台预抓下一章写入缓存，翻到下一章时直接命中，避免末页等待。"""
+    nxt = idx + 1
+    chs = meta.get("chapters") or []
+    if nxt < 0 or nxt >= len(chs):
+        return
+    cache = os.path.join(book_dir(bid), "ch", "%d.txt" % nxt)
+    if os.path.isfile(cache):
+        try:
+            with open(cache, "r", encoding="utf-8", errors="replace") as f:
+                if not book_sources.content_looks_truncated(f.read()):
+                    return
+        except OSError:
+            return
+    key = (bid, nxt)
+    with _prefetch_lock:
+        if key in _prefetch_pending:
+            return
+        _prefetch_pending.add(key)
+
+    def work():
+        try:
+            _cache_online_chapter(bid, meta, nxt)
+        except Exception:  # noqa: BLE001 预抓失败不影响阅读
+            pass
+        finally:
+            with _prefetch_lock:
+                _prefetch_pending.discard(key)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
 def read_online_chapter(bid, meta, idx):
     chs = meta.get("chapters") or []
     if idx < 0 or idx >= len(chs):
@@ -884,15 +937,8 @@ def read_online_chapter(bid, meta, idx):
         if book_sources.content_looks_truncated(body):
             body = None
     if body is None:
-        src = get_source(meta.get("sourceId") or "")
-        if src is None:
-            raise ValueError("书源已删除，无法加载网络章节")
-        body = book_sources.fetch_content(src, chs[idx].get("url") or "")
-        os.makedirs(cache_dir, exist_ok=True)
-        tmp = cache + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(body)
-        os.replace(tmp, cache)
+        body = _cache_online_chapter(bid, meta, idx)
+    prefetch_next_chapter(bid, meta, idx)
     if len(body) > MAX_CHAPTER_CHARS:
         body = body[:MAX_CHAPTER_CHARS] + "\n\n……（本章过长，已截断）"
     body = purify.purify_text(body)
