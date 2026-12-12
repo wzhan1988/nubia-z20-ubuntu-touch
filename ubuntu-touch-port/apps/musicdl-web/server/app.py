@@ -56,8 +56,13 @@ SOURCE_ORDER = ['MiguMusicClient', 'NeteaseMusicClient', 'KuwoMusicClient', 'QQM
 SEARCH_SIZE_PER_SOURCE = 8       # how many tracks to try to resolve per source
 # 每首歌解析要连续发多次请求（搜索页 -> listen-url -> 试听链接验证 -> 歌词），
 # 设备走移动 IPv6 到音源时单次请求可达 5s+，8 首在 35s 内只能解析出 1~2 首，
-# 表现为"零星搜到"。放宽到 90s，让慢网络下也能把一页解析完。
-PER_SOURCE_TIMEOUT = 90          # seconds before a hanging source is abandoned
+# 表现为"零星搜到"。所以单源上限不能太紧。
+PER_SOURCE_TIMEOUT = 30          # 单源硬上限：再慢的源也不让整次搜索等这么久
+# 提前收尾：已经出了结果、且连续这么多秒没有新结果，就不等剩下的慢源了。
+# 实测网易云经常挂到 90s 也回不来，而咪咕/酷我在 8~10s 就结束；没有这两个
+# 参数时用户要干等 90 秒才看到「共 N 首」。
+SEARCH_QUIET_STOP = 6.0          # 距最后一个新结果的静默时长
+SEARCH_MIN_BEFORE_STOP = 15.0    # 至少搜这么久才允许提前收尾（避免秒退）
 RESULT_EXT_TO_MIME = {
     'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'wav': 'audio/wav',
     'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ape': 'audio/x-ape', 'ogg': 'audio/ogg',
@@ -199,7 +204,7 @@ def search_stream(keyword, sources):
     def emit(event, data):
         out.put(f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n')
 
-    def run_source(source):
+    def run_source(source, stop=None):
         try:
             client = MANAGER.client(source)
             progress = _NullProgress()
@@ -219,20 +224,38 @@ def search_stream(keyword, sources):
                 t.start()
                 threads.append(t)
 
-            deadline = time.time() + PER_SOURCE_TIMEOUT
+            started = time.time()
+            deadline = started + PER_SOURCE_TIMEOUT
+            last_result_at = started
             cursors = [0] * len(buckets)
             count = 0
+            early = False
             while True:
                 drained = _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
-                count += drained
+                if drained:
+                    count += drained
+                    last_result_at = time.time()
                 alive = any(t.is_alive() for t in threads)
-                if not alive or time.time() > deadline:
+                if not alive:
+                    break
+                now = time.time()
+                if now > deadline:
+                    break
+                if stop is not None and stop.is_set():
+                    early = True      # 全场已经静默够了，这个源不再等
+                    break
+                if (count > 0
+                        and now - started >= SEARCH_MIN_BEFORE_STOP
+                        and now - last_result_at >= SEARCH_QUIET_STOP):
+                    # 结果已经出了一批，剩下的页面迟迟不回：先收，别让用户干等
+                    early = True
                     break
                 time.sleep(0.12)
             # final flush of anything that landed at the very end
             count += _drain(buckets, cursors, source, seen_identifiers, seen_lock, emit)
             timed_out = any(t.is_alive() for t in threads)
             emit('source_done', {'source': source, 'count': count, 'timed_out': timed_out,
+                                 'early': early, 'elapsed': round(time.time() - started, 1),
                                  'errors': LAST_SEARCH_ERROR[-2:]})
         except Exception as err:
             emit('source_error', {'source': source, 'message': str(err)})
@@ -248,18 +271,32 @@ def search_stream(keyword, sources):
         return
 
     active['n'] = len(valid)
+    # 全局提前收尾标志：只要有结果、且整场静默 SEARCH_QUIET_STOP 秒，就不再等慢源。
+    # （按单源判断不够：网易云偶尔 25s 才回 1 条，自己永远凑不满静默时长，
+    #   最终还是要靠 30s 硬上限，用户白等。）
+    stop = threading.Event()
+    started = time.time()
+    last_result_at = started
+    total = 0
     for source in valid:
         emit('source_start', {'source': source,
                               'label': SUPPORTED_SOURCES[source]['label']})
-        threading.Thread(target=run_source, args=(source,), daemon=True).start()
+        threading.Thread(target=run_source, args=(source, stop), daemon=True).start()
 
-    total = 0
     while True:
-        msg = out.get()
+        try:
+            msg = out.get(timeout=0.4)
+        except queue.Empty:
+            if (not stop.is_set() and total > 0
+                    and time.time() - started >= SEARCH_MIN_BEFORE_STOP
+                    and time.time() - last_result_at >= SEARCH_QUIET_STOP):
+                stop.set()
+            continue
         if msg is None:
             break
         if msg.startswith('event: result'):
             total += 1
+            last_result_at = time.time()
         yield msg
     yield f'event: done\ndata: {{"count": {total}}}\n\n'
 

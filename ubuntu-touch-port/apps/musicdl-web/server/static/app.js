@@ -13,6 +13,7 @@ const tracks = new Map();          // id -> track payload
 let queue = [];                    // 播放顺序 = 播放列表 id 顺序
 let currentToken = null;
 let searchES = null;
+let searchTimer = null;
 let sources = [];
 
 // 服务端「我的音乐库」的本地镜像
@@ -74,6 +75,16 @@ function runSearch() {
   let finished = false;
   setStatus(true, '搜索中…');
 
+  // 搜索期间显示「已出几首 / 还在等几个源 / 已用几秒」，慢源不会让人以为卡死
+  const startedAt = Date.now();
+  clearInterval(searchTimer);
+  searchTimer = setInterval(() => {
+    if (!searchES) return;
+    const secs = Math.round((Date.now() - startedAt) / 1000);
+    const wait = pending.size ? ` · 等待 ${pending.size} 个音源（${secs}s）` : ` · ${secs}s`;
+    setStatus(true, `已找到 ${count} 首${wait}`);
+  }, 500);
+
   const url = `/api/search?q=${encodeURIComponent(q)}&sources=${srcs.join(',')}`;
   const es = new EventSource(url);
   searchES = es;
@@ -84,7 +95,6 @@ function runSearch() {
     tracks.set(t.token, t);
     addRow(t);
     count++;
-    setStatus(true, `已找到 ${count} 首…`);
   });
   es.addEventListener('source_start', () => {});
   es.addEventListener('source_done', (ev) => {
@@ -97,6 +107,7 @@ function runSearch() {
   });
   es.addEventListener('done', () => {
     finished = true;
+    clearInterval(searchTimer);
     es.close(); searchES = null;
     $('#searchBtn').disabled = false;
     if (count === 0) {
@@ -106,11 +117,13 @@ function runSearch() {
       $('#placeholder').querySelector('p').textContent = '换个关键词，或在上方启用更多音乐源。';
       setStatus(false, '');
     } else {
-      setStatus(false, `共 ${count} 首`);
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      setStatus(false, `共 ${count} 首 · ${secs}s`);
     }
   });
   es.onerror = () => {
     if (finished) return;
+    clearInterval(searchTimer);
     es.close(); searchES = null;
     $('#searchBtn').disabled = false;
     setStatus(false, count ? `共 ${count} 首` : '');
