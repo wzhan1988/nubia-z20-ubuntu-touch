@@ -428,6 +428,12 @@ async function play(token, opts) {
   const seq = ++playSeq;
   const seek = (opts && opts.seek) || 0;
 
+  // 切歌先把上一首停掉：否则「准备好新地址」这段时间里，旧歌还在响，
+  // 标题却已经换成了新歌，用户会以为点错了。
+  // 放在更新 UI 之前：pause 会同步触发图标切回「播放」，之后再 syncPlayIcon(true)
+  // 才不会被它拨回去。
+  try { audio.pause(); } catch (e) { /* 忽略 */ }
+
   currentToken = token;
   resume = null;
   setNowPlaying(t);
@@ -436,10 +442,6 @@ async function play(token, opts) {
 
   // 点开就唱的歌，自动进播放列表（这是「搜索后播放」的默认行为）
   if (!plIds.has(token)) addToPlaylist(token, false);
-
-  // 切歌先把上一首停掉：否则「准备好新地址」这段时间里，旧歌还在响，
-  // 标题却已经换成了新歌，用户会以为点错了。
-  try { audio.pause(); } catch (e) { /* 忽略 */ }
 
   if (!REMOTE_PLAYER) {
     audio.src = `/api/stream/${token}`;

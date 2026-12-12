@@ -101,6 +101,23 @@
   RemotePlayer.prototype.play = function () {
     var self = this;
     if (!this._uri) return Promise.reject(new Error('没有音频地址'));
+
+    // 暂停后继续：同一首已经在守护进程里挂着，必须走 /resume。
+    // 以前一律 POST /play（position 默认 0），表现就是「暂停后点播放从头开始」。
+    if (this._state === 'paused' && this._playedUri && this._uri === this._playedUri) {
+      return call('/resume', {}).then(function () {
+        self._state = 'playing';
+        self._emit('play');
+        return true;
+      }).catch(function () {
+        return self._restart();          // 守护进程那边已经不认这条流了
+      });
+    }
+    return this._restart();
+  };
+
+  RemotePlayer.prototype._restart = function () {
+    var self = this;
     var start = this._startAt || 0;
     this._startAt = 0;
     this._pos = start;
@@ -108,6 +125,7 @@
                            headers: this._headers || {},
                            token: this._token || '' })
       .then(function () {
+        self._playedUri = self._uri;
         self._state = 'playing';
         self._emit('play');
         return true;
@@ -118,10 +136,16 @@
     return call('/queue', { items: items || [], current: current || '' });
   };
   RemotePlayer.prototype.pause = function () {
+    var was = this._state;
     this._state = 'paused';
+    this._pausedBy = 'user';      // 手动暂停，别让界面误报「蓝牙已断开」
     // 必须显式 POST：call() 在 body 为空时会退化成 GET，守护进程只认 POST，
     // 结果就是「点了暂停还在放」。
     call('/pause', {}).catch(function () {});
+    // 这里必须自己发事件：轮询只在 prev !== new 时才 emit，而 _state 刚刚
+    // 已经被改成 paused，等守护进程回报 paused 时 prev 也是 paused，事件永远
+    // 不触发 —— 表现就是「点了暂停，图标还是暂停键」。
+    if (was === 'playing') this._emit('pause');
   };
 
   RemotePlayer.prototype._poll = function () {
