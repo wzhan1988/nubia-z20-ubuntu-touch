@@ -10,7 +10,7 @@ MainView {
     height: units.gu(90)
     anchorToKeyboard: false
 
-    readonly property string backendUrl: "http://127.0.0.1:8810/"
+    readonly property string backendUrl: "http://127.0.0.1:8820/"
 
     property int loadAttempts: 0
 

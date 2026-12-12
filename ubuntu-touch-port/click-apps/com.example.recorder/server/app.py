@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
-PORT = int(os.environ.get("RECORDER_PORT", "8810"))
+PORT = int(os.environ.get("RECORDER_PORT", "8820"))
 REC_DIR = os.environ.get("RECORDER_DIR") or os.path.join(os.path.expanduser("~"), "Music", "Recordings")
 os.makedirs(REC_DIR, exist_ok=True)
 
