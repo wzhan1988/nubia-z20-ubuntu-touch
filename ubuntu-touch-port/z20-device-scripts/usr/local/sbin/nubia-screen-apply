@@ -6,8 +6,10 @@
 # backlight to its default (736) on power-on, which lights a *black* panel
 # before the session has rendered anything. Combined with qtmir applying the
 # display config, this reads as a visible flicker. To avoid it we keep BOTH
-# panels forced to 0 (black) during the whole restart, and only light the
-# target panel once its output is actually enabled/rendering.
+# panels forced to 0 (black) for the whole restart and the shell's first-frame
+# window, using a background 40 ms blackout process (the main process blocks
+# inside `systemctl restart lightdm`), and only light the target panel after
+# the shell has had time to render.
 set -u
 
 LIGHTS_ONLY=0
@@ -24,6 +26,7 @@ esac
 
 PUID=$(id -u phablet)
 MODE_FILE=/home/phablet/.config/nubia-screen-mode
+BLACKOUT_FLAG=/run/nubia-screen-blackout
 bl_path() {
     if [ -e "/run/nubia/backlight/$1/brightness" ]; then
         echo "/run/nubia/backlight/$1/brightness"
@@ -37,8 +40,10 @@ P1=$(bl_path panel1)
 # Target output id in the session compositor: front=Output 1, back=Output 2.
 if [ "$MODE" = back ]; then
     A_ON=panel1; A_OFF=panel0; TARGET_OUT=2
+    FIRST_FRAME_DELAY=4
 else
     A_ON=panel0; A_OFF=panel1; TARGET_OUT=1
+    FIRST_FRAME_DELAY=6
 fi
 ON_SYS=$(bl_path "$A_ON")
 OFF_SYS=$(bl_path "$A_OFF")
@@ -46,10 +51,36 @@ OFF_SYS=$(bl_path "$A_OFF")
 printf '%s\n' "$MODE" > "$MODE_FILE"
 chown phablet:phablet "$MODE_FILE"
 
-blackout() {
+log() { logger -t nubia-screen "$*" 2>/dev/null || true; }
+
+blackout_once() {
     echo 0 > "$P0" 2>/dev/null || true
     echo 0 > "$P1" 2>/dev/null || true
 }
+
+BLACKOUT_PID=""
+start_blackout() {
+    touch "$BLACKOUT_FLAG" 2>/dev/null || true
+    (
+        # Hard cap so a failure can never leave both panels dark forever.
+        deadline=$((SECONDS + 180))
+        while [ -e "$BLACKOUT_FLAG" ] && [ "$SECONDS" -lt "$deadline" ]; do
+            echo 0 > "$P0" 2>/dev/null || true
+            echo 0 > "$P1" 2>/dev/null || true
+            sleep 0.04
+        done
+    ) &
+    BLACKOUT_PID=$!
+}
+stop_blackout() {
+    rm -f "$BLACKOUT_FLAG" 2>/dev/null || true
+    if [ -n "${BLACKOUT_PID:-}" ]; then
+        kill "$BLACKOUT_PID" 2>/dev/null || true
+        wait "$BLACKOUT_PID" 2>/dev/null || true
+        BLACKOUT_PID=""
+    fi
+}
+trap 'stop_blackout' EXIT INT TERM
 
 # True once the target output reports "enabled" in the session compositor,
 # i.e. content is about to render. Run as the session user (mir socket).
@@ -59,29 +90,49 @@ target_enabled() {
 }
 
 if [ "$LIGHTS_ONLY" -eq 0 ]; then
-    # Start dark: kill any residual glow before the compositor dies.
-    blackout
+    log "switch $MODE: start"
+    # Keep both panels black across the whole restart: the main process blocks
+    # in systemctl, so a background process enforces the blackout.
+    start_blackout
+    blackout_once
+    # The old shell can take ~40 s to release the display, during which a
+    # restarted lightdm cannot start the new shell. End it first so the new
+    # session comes up immediately.
+    pkill -TERM -f 'lomiri --mode=full-greeter' 2>/dev/null || true
+    for _ in $(seq 1 15); do
+        pgrep -f 'lomiri --mode=full-greeter' >/dev/null || break
+        sleep 0.2
+    done
+    pkill -KILL -f 'lomiri --mode=full-greeter' 2>/dev/null || true
+    log "switch $MODE: old shell stopped"
     systemctl restart lightdm
+    log "switch $MODE: lightdm restarted"
 
-    # Wait for the (new) session Mir socket.
-    for _ in $(seq 1 120); do
+    # Wait for the (new) session Mir socket (cap ~60 s).
+    for _ in $(seq 1 240); do
         [ -S "/run/user/$PUID/mir_socket" ] && break
-        sleep 0.5
+        sleep 0.25
     done
+    log "switch $MODE: mir socket ready"
 
-    # Keep both panels black until the target output is enabled/rendering.
-    # The panel driver can reset brightness to 736 in this window; a 0.1 s
-    # interval clips any such glow to ~100 ms. Cap ~20 s so a
-    # misconfiguration never leaves the screen dark forever.
-    for _ in $(seq 1 200); do
-        blackout
-        target_enabled && break
-        sleep 0.1
+    # Wait until the target output is enabled (cap ~60 s). The blackout
+    # process keeps both panels dark meanwhile.
+    target_ok=0
+    for _ in $(seq 1 240); do
+        if target_enabled; then target_ok=1; break; fi
+        sleep 0.25
     done
-    # One more blackout + short settle so the final frame is on screen before
-    # we raise the backlight.
-    blackout
-    sleep 1
+    log "switch $MODE: target output enabled=$target_ok"
+
+    # Panels are still black here: give the shell time to render its first
+    # frame (splash/desktop), so raising the backlight reveals a rendered UI
+    # instead of a black panel or the boot animation.
+    sleep "${NUBIA_FIRST_FRAME_DELAY:-$FIRST_FRAME_DELAY}"
+    stop_blackout
+    blackout_once
+    sleep 0.2
+else
+    log "lights-only $MODE"
 fi
 
 # Light the target panel. The inactive panel's driver can still reset to its
@@ -101,3 +152,7 @@ apply_lights() {
 }
 
 apply_lights
+# The old session scope is expected to end abruptly; clear its failed state so
+# health checks do not report a leftover failure after every switch.
+systemctl reset-failed 'session-*.scope' 2>/dev/null || true
+log "switch $MODE: lights applied p0=$(cat "$P0" 2>/dev/null) p1=$(cat "$P1" 2>/dev/null)"

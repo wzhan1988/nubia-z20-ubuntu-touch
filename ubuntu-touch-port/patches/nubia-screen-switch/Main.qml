@@ -79,8 +79,8 @@ MainView {
 
             Label {
                 width: parent.width
-                text: root.switching ? "正在切换，图形界面将重启…"
-                                     : "切换时图形界面会重启一次，未使用的屏幕将熄灭。"
+                text: root.switching ? "正在切换，屏幕将短暂熄灭…"
+                                     : "切换时屏幕会短暂熄灭，未使用的屏幕保持熄灭。"
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 fontSize: "small"
