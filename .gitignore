@@ -69,3 +69,7 @@ ubuntu-touch-port/tools/edl-venv/
 
 # 真机截图：可能包含 IP、设备名、配对码等个人信息，不随公开仓库分发
 .screenshots/
+
+# 录屏/视频素材（体积大，不入库）
+*.mp4
+*.mov
