@@ -375,6 +375,7 @@ MainView {
                     theme: root.palette
                     iconName: "home"
                     onClicked: {
+                        root.toolbarHidden = true
                         root.tocOpen = false
                         root.shelfOpen = !root.shelfOpen
                     }
@@ -398,6 +399,7 @@ MainView {
                     anchors.fill: parent
                     anchors.margins: units.dp(-4)
                     onClicked: {
+                        root.toolbarHidden = true
                         if (root.currentBook) {
                             root.shelfOpen = false
                             root.tocOpen = !root.tocOpen
@@ -420,6 +422,7 @@ MainView {
                     label: "目录"
                     active: root.tocOpen
                     onClicked: {
+                        root.toolbarHidden = true
                         root.shelfOpen = false
                         root.tocOpen = !root.tocOpen
                     }
