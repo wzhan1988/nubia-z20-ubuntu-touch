@@ -340,22 +340,29 @@ MainView {
 
     // ------------------------------------------------------------ 界面
 
-    Column {
+    Item {
         anchors.fill: parent
 
-        // 顶部工具栏（点击正文中间可隐藏/唤出）
+        // 顶部浮动菜单：默认隐藏，点正文中间唤出/收起
         Rectangle {
             id: toolbar
-            width: parent.width
+            width: parent.width - units.dp(16)
             height: units.dp(44)
-            visible: !root.toolbarHidden
+            x: units.dp(8)
+            y: root.toolbarHidden ? -height - units.dp(10) : units.dp(8)
+            radius: units.dp(6)
             color: root.palette.toolbar
+            border.color: root.palette.divider
+            border.width: 1
+            opacity: root.toolbarHidden ? 0 : 1
+            visible: opacity > 0.01
+            z: 30
 
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: root.palette.divider
+            Behavior on y {
+                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                NumberAnimation { duration: 150 }
             }
 
             Row {
@@ -446,11 +453,10 @@ MainView {
             }
         }
 
-        // 正文 + 抽屉
+        // 正文 + 抽屉（铺满全屏）
         Item {
             id: body
-            width: parent.width
-            height: parent.height - (root.toolbarHidden ? 0 : toolbar.height)
+            anchors.fill: parent
 
             ReaderPane {
                 id: reader
