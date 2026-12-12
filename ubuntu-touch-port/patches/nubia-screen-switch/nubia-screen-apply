@@ -26,7 +26,6 @@ esac
 
 PUID=$(id -u phablet)
 MODE_FILE=/home/phablet/.config/nubia-screen-mode
-BLACKOUT_FLAG=/run/nubia-screen-blackout
 bl_path() {
     if [ -e "/run/nubia/backlight/$1/brightness" ]; then
         echo "/run/nubia/backlight/$1/brightness"
@@ -52,6 +51,66 @@ printf '%s\n' "$MODE" > "$MODE_FILE"
 chown phablet:phablet "$MODE_FILE"
 
 log() { logger -t nubia-screen "$*" 2>/dev/null || true; }
+
+BLACKOUT_FLAG=/run/nubia-screen-blackout
+RECOVER_FILE=/run/nubia-screen-recover
+
+# Remember which click apps are running so they can be relaunched after the
+# session restart (a session restart necessarily kills their processes).
+record_running_apps() {
+    : > "$RECOVER_FILE"
+    # click apps: recover from their /opt/click.ubuntu.com install path.
+    for pid in $(pgrep -f '/opt/click.ubuntu.com/' 2>/dev/null); do
+        path=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null \
+               | grep -m1 -oE '/opt/click.ubuntu.com/[^/]+/[^/]+')
+        [ -n "${path:-}" ] || continue
+        pkg=$(echo "$path" | cut -d/ -f4)
+        ver=$(echo "$path" | cut -d/ -f5)
+        if [ "$ver" = current ]; then
+            ver=$(basename "$(readlink -f "/opt/click.ubuntu.com/$pkg/current" 2>/dev/null)")
+        fi
+        [ -n "${ver:-}" ] || continue
+        for d in "/opt/click.ubuntu.com/$pkg/$ver"/*.desktop; do
+            [ -f "$d" ] || continue
+            app=$(basename "$d" .desktop)
+            case "$app" in
+                *screen-switch*) continue ;;
+            esac
+            echo "${pkg}_${app}_${ver}" >> "$RECOVER_FILE"
+        done
+    done
+    # deb apps: match running process names against desktop Exec entries.
+    for d in /usr/share/applications/*.desktop; do
+        [ -f "$d" ] || continue
+        app=$(basename "$d" .desktop)
+        case "$app" in
+            *screen-switch*|*greeter*|*compositor*) continue ;;
+        esac
+        # NoDisplay desktops are shell/system components, not user apps.
+        grep -q '^NoDisplay=true' "$d" 2>/dev/null && continue
+        exe=$(sed -n 's/^Exec=//p' "$d" 2>/dev/null | head -1 | awk '{print $1}')
+        [ -n "${exe:-}" ] || continue
+        exe=$(basename "$exe")
+        if pgrep -f "(^|/)$exe( |$)" >/dev/null 2>&1; then
+            echo "$app" >> "$RECOVER_FILE"
+        fi
+    done
+    if [ -s "$RECOVER_FILE" ]; then
+        sort -u "$RECOVER_FILE" -o "$RECOVER_FILE"
+        log "switch: will restore $(wc -l < "$RECOVER_FILE") app(s)"
+    fi
+}
+
+relaunch_recorded_apps() {
+    [ -s "$RECOVER_FILE" ] || return 0
+    while read -r appid; do
+        [ -n "$appid" ] || continue
+        su phablet -c "XDG_RUNTIME_DIR=/run/user/$PUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$PUID/bus lomiri-app-launch '$appid'" >/dev/null 2>&1 || true
+        sleep 0.4
+    done < "$RECOVER_FILE"
+    log "switch: relaunched recorded apps"
+    rm -f "$RECOVER_FILE"
+}
 
 blackout_once() {
     echo 0 > "$P0" 2>/dev/null || true
@@ -95,6 +154,8 @@ if [ "$LIGHTS_ONLY" -eq 0 ]; then
     # in systemctl, so a background process enforces the blackout.
     start_blackout
     blackout_once
+    # Record running apps before the session (and its processes) go away.
+    record_running_apps
     # The old shell can take ~40 s to release the display, during which a
     # restarted lightdm cannot start the new shell. End it first so the new
     # session comes up immediately.
@@ -152,6 +213,9 @@ apply_lights() {
 }
 
 apply_lights
+# Bring back the apps that were running before the switch (relaunch, not a
+# window-preserving migration: a session restart always kills the processes).
+relaunch_recorded_apps
 # The old session scope is expected to end abruptly; clear its failed state so
 # health checks do not report a leftover failure after every switch.
 systemctl reset-failed 'session-*.scope' 2>/dev/null || true
