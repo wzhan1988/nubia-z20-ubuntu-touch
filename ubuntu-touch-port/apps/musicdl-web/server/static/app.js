@@ -335,6 +335,35 @@ function setNowPlaying(t) {
 /* 播放：真机要先把远端曲目落成本地文件，再交给守护进程                    */
 /* ------------------------------------------------------------------ */
 let playSeq = 0;
+// 这次会话里已知播不出来的曲目，以及连续失败次数（整列表都坏时不要空转）
+const badTokens = new Set();
+let failStreak = 0;
+const MAX_FAIL_STREAK = 8;
+let errSkipTimer = null;
+
+// 一首歌放不出来时自动跳到下一首；整条列表都不行才停下来提示
+function skipAfterFailure(failedId, reason) {
+  if (failedId) badTokens.add(failedId);
+  failStreak += 1;
+  const alive = queue.filter(id => !badTokens.has(id));
+  if (!alive.length || failStreak > MAX_FAIL_STREAK) {
+    failStreak = 0;
+    syncPlayIcon(false);
+    toast('播放失败：' + (reason || '音频不可用'), '这个列表里的歌都播不了');
+    return;
+  }
+  const n = queue.length;
+  const i = failedId ? queue.indexOf(failedId) : -1;
+  for (let k = 1; k <= n; k++) {
+    const cand = queue[(Math.max(i, 0) + k) % n];
+    if (cand && !badTokens.has(cand)) {
+      toast('这首播不了，已跳到下一首', (tracks.get(cand) || {}).song_name || '');
+      play(cand);
+      return;
+    }
+  }
+  syncPlayIcon(false);
+}
 
 async function prepareUri(token) {
   const r = await fetch(`/api/prepare/${encodeURIComponent(token)}`).then(res => res.json());
@@ -407,7 +436,7 @@ async function play(token, opts) {
         try { audio.currentTime = seek; } catch (e) { /* 忽略 */ }
       });
     }
-    audio.play().catch(() => toast('无法播放该曲目，链接可能已过期'));
+    audio.play().catch(() => skipAfterFailure(token, '浏览器拒绝播放'));
     return;
   }
 
@@ -422,8 +451,9 @@ async function play(token, opts) {
     syncDaemonQueue();                     // 锁屏后由守护进程按队列自动切歌
   } catch (err) {
     if (err && err.message === 'cancelled') return;
+    if (seq !== playSeq) return;
     syncPlayIcon(false);
-    toast('无法播放：' + ((err && err.message) || '守护进程未启动'));
+    skipAfterFailure(token, (err && err.message) || '守护进程未启动');
   }
 }
 
@@ -467,15 +497,36 @@ audio.addEventListener('ended', () => {
 });
 audio.addEventListener('play', () => {
   syncPlayIcon(true);
+  // 真的响起来了：清零失败计数，把它从「坏曲目」里放出来
+  failStreak = 0;
+  if (currentToken) badTokens.delete(currentToken);
   saveState(true);
   if (currentToken) recordHistory(currentToken);
 });
-audio.addEventListener('pause', () => { syncPlayIcon(false); saveState(true); });
+audio.addEventListener('pause', () => {
+  syncPlayIcon(false);
+  saveState(true);
+  if (REMOTE_PLAYER && audio._pausedBy === 'bluetooth') toast('蓝牙已断开，播放已暂停');
+});
+
+// 播放失败：网页端（原生 <audio>）自己跳；真机上守护进程会按它同步过去的队列
+// 自动跳下一首（并通过 trackchange 通知我们），所以这里只做兜底，避免跳两首。
+audio.addEventListener('error', (e) => {
+  const msg = (e && e.message) || '音频不可用';
+  if (!REMOTE_PLAYER) { skipAfterFailure(currentToken, msg); return; }
+  const failed = currentToken;
+  clearTimeout(errSkipTimer);
+  errSkipTimer = setTimeout(() => {
+    if (currentToken === failed && audio.paused) skipAfterFailure(failed, msg);
+  }, 3000);
+  toast('这首播不出来，正在跳下一首', msg);
+});
 
 // 守护进程在锁屏/后台自动切歌后，恢复时按它上报的 token 更新界面
 audio.addEventListener('trackchange', (e) => {
   const id = (e && e.detail && e.detail.token) || (e && e.token) || '';
   if (!id) return;
+  clearTimeout(errSkipTimer);   // 守护进程已经自己跳过去了，别让兜底再跳一次
   if (tracks.has(id)) applyAudioToken(id);
   else pendingAudioToken = id;   // 库还没加载完，等 applyLibrary 再对齐
 });
@@ -826,6 +877,20 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowRight' && e.altKey) step(1);
   if (e.code === 'ArrowLeft' && e.altKey) step(-1);
 });
+
+/* 界面是整屏应用，不该被缩放：viewport 里已经写了 user-scalable=no，
+   这里再拦双指手势与 Ctrl+滚轮，防止 QtWebEngine 把整页放大后布局错位。 */
+(function blockZoom() {
+  const stopMultiTouch = (e) => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  };
+  document.addEventListener('touchstart', stopMultiTouch, { passive: false });
+  document.addEventListener('touchmove', stopMultiTouch, { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) e.preventDefault();
+  }, { passive: false });
+})();
 window.addEventListener('pagehide', () => saveState(true));
 
 /* ------------------------------------------------------------------ */

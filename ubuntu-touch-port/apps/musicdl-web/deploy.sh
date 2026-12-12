@@ -3,8 +3,11 @@
 # 用法: ./deploy.sh [user@host]
 set -euo pipefail
 
-DEVICE="${1:-root@192.0.2.10}"
-SSH="ssh -i $HOME/.ssh/id_z20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+# 设备地址与私钥都可用环境变量覆盖（默认值是脱敏后的占位地址）：
+#   DEVICE_HOST=root@192.168.5.77 SSH_KEY=~/.ssh/id_z20vm ./deploy.sh
+KEY="${SSH_KEY:-$HOME/.ssh/id_z20}"
+DEVICE="${1:-${DEVICE_HOST:-root@192.0.2.10}}"
+SSH="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VER=$(python3 -c "import json;print(json.load(open('$HERE/manifest.json'))['version'])")
 PKG=$(python3 -c "import json;print(json.load(open('$HERE/manifest.json'))['name'])")
@@ -13,7 +16,7 @@ CLICK="${PKG}_${VER}_arm64.click"
 echo "==> 同步源码到 $DEVICE"
 $SSH "$DEVICE" 'rm -rf /root/musicdl-build && mkdir -p /root/musicdl-build'
 rsync -a --exclude '__pycache__' --exclude 'README.upstream.md' --exclude 'deploy.sh' \
-      -e "ssh -i $HOME/.ssh/id_z20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
+      -e "ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
       "$HERE"/ "$DEVICE":/root/musicdl-build/
 
 echo "==> 构建 click"

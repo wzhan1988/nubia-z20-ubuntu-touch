@@ -30,6 +30,7 @@ musicdl 播放守护进程。
 '''
 import json
 import os
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,6 +56,8 @@ STATE = {
     'index': -1,             # 当前曲目在 QUEUE 里的下标
     'queue_len': 0,
     'error': '',
+    'error_streak': 0,       # 连续失败计数：整条队列都播不了时不要死循环
+    'paused_by': '',         # 'bluetooth' = 蓝牙断开时自动暂停
     'ended': 0,              # 自增计数：前端用它判断「这一次」播完了
 }
 LOCK = threading.Lock()
@@ -127,36 +130,52 @@ def _start_playback(uri, seek=0.0, headers=None):
     player.set_state(Gst.State.PLAYING)
 
 
+def _goto_next(reason=''):
+    '''按队列前进一首（EOS 与「这首歌放不出来」共用）。返回是否真的切了。'''
+    with LOCK:
+        if not QUEUE:
+            return False
+        idx = STATE.get('index', -1)
+        nidx = 0 if idx < 0 else (idx + 1) % len(QUEUE)
+        nxt = dict(QUEUE[nidx])
+        nxt['index'] = nidx
+        STATE.update(state='playing', position=0.0, duration=0.0, error='',
+                     paused_by='', index=nidx, token=nxt.get('token') or '',
+                     uri=nxt.get('uri') or '')
+    _start_playback(nxt.get('uri') or '', 0.0, nxt.get('headers') or {})
+    log('auto next ->', reason or '', nxt.get('token') or nxt.get('uri'))
+    return True
+
+
 def _on_message(_bus, msg):
     t = msg.type
     if t == Gst.MessageType.EOS:
         log('EOS')
-        nxt = None
         with LOCK:
             STATE['state'] = 'stopped'
             STATE['ended'] += 1
             STATE['position'] = STATE['duration']
-            idx = STATE.get('index', -1)
-            # 与网页端的 step(1) 一致：播完自动下一首，列表末尾回到第一首
-            if QUEUE and idx >= 0:
-                nidx = (idx + 1) % len(QUEUE)
-                nxt = dict(QUEUE[nidx])
-                nxt['index'] = nidx
-                STATE.update(index=nidx, token=nxt.get('token') or '',
-                             uri=nxt.get('uri') or '', error='',
-                             position=0.0, duration=0.0, state='playing')
-        if nxt:
-            _start_playback(nxt.get('uri') or '', 0.0, nxt.get('headers') or {})
-            log('auto next ->', nxt.get('token') or nxt.get('uri'))
-        else:
+            STATE['error_streak'] = 0      # 完整播完 = 链接没问题，重置失败计数
+        if not _goto_next('eos'):
             _set_state(Gst.State.NULL)
     elif t == Gst.MessageType.ERROR:
         err, dbg = msg.parse_error()
         log('ERROR', err.message, dbg)
+        pos = _query_pos() or 0.0
         with LOCK:
+            # 已经播了 5 秒以上才断，说明链接本身是好的（中途网络抖），不算「坏曲目」
+            if pos > 5:
+                STATE['error_streak'] = 0
+            STATE['error_streak'] = int(STATE.get('error_streak') or 0) + 1
             STATE['state'] = 'stopped'
             STATE['error'] = err.message
+            # 整条队列都失败过一遍就停下，别在坏链接上空转刷日志
+            give_up = (not QUEUE) or STATE['error_streak'] >= max(1, len(QUEUE))
         _set_state(Gst.State.NULL)
+        if give_up:
+            log('give up: every queued track failed')
+        elif _goto_next('error'):
+            pass
     elif t == Gst.MessageType.ASYNC_DONE:
         seek = PENDING_SEEK[0]
         if seek is not None:
@@ -188,6 +207,60 @@ def _query_pos():
 def _query_dur():
     ok, dur = player.query_duration(Gst.Format.TIME)
     return dur / Gst.SECOND if ok else None
+
+
+# ---------------------------------------------------------------------------
+# 蓝牙断开 -> 自动暂停
+#   戴耳机听歌时断开连接（拔耳机/关蓝牙/走远），如果没有这一步，声音会当场
+#   从扬声器轰出来。系统自带的播放器是靠 media-hub 收音频策略事件做的，
+#   我们绕开了那套，只能自己盯 PulseAudio 的 sink 变化。
+# ---------------------------------------------------------------------------
+BT_STATE = {'had': False, 'why': ''}
+
+
+def _bt_sink_present():
+    '''当前 PulseAudio 里是否有蓝牙 sink。pactl 不可用时按「没有」处理。'''
+    try:
+        out = subprocess.run(['pactl', 'list', 'short', 'sinks'],
+                             capture_output=True, text=True, timeout=6).stdout
+    except Exception as err:
+        log('pactl sinks failed', err)
+        return BT_STATE['had']
+    return 'bluez' in out
+
+
+def _pause_for(reason):
+    try:
+        player.set_state(Gst.State.PAUSED)
+    except Exception:
+        return
+    with LOCK:
+        STATE['state'] = 'paused'
+        STATE['paused_by'] = reason
+    log('auto pause ->', reason)
+
+
+def _watch_audio_route():
+    '''轮询 PulseAudio 的 sink 列表；蓝牙 sink 从「有」变「没有」时暂停播放。
+
+    这里不用 `pactl subscribe`：管道下 stdout 是块缓冲，事件会攒着不出来，
+    反而更慢更不可靠。播放中每 2 秒查一次（一次 pactl 进程，开销很小），
+    空闲时降到 10 秒，断开后最多 2 秒就会停。
+    '''
+    BT_STATE['had'] = _bt_sink_present()
+    log('bt sink at start:', BT_STATE['had'])
+    while True:
+        with LOCK:
+            playing = STATE['state'] == 'playing'
+        now = _bt_sink_present()
+        with LOCK:
+            was = BT_STATE['had']
+            BT_STATE['had'] = now
+        if now != was:
+            log('bt sink ->', now)
+        if was and not now and playing:
+            _pause_for('bluetooth')
+        time.sleep(2.0 if playing else 10.0)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -222,6 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                     STATE['position'] = pos
                 snap = dict(STATE)
             snap['pid'] = os.getpid()
+            snap['bt_sink'] = BT_STATE['had']
             self._send(snap)
         elif self.path.startswith('/ping'):
             self._send({'ok': True, 'pid': os.getpid()})
@@ -256,7 +330,8 @@ class Handler(BaseHTTPRequestHandler):
                             idx = i
                             break
                 STATE.update(state='playing', error='', position=0.0, duration=0.0,
-                             uri=uri, token=token, index=idx)
+                             uri=uri, token=token, index=idx,
+                             paused_by='', error_streak=0)
             _start_playback(uri, seek, hdrs if isinstance(hdrs, dict) else {})
             log('play', uri, 'token', token, 'seek', seek)
             self._send({'ok': True, 'index': idx})
@@ -302,11 +377,14 @@ class Handler(BaseHTTPRequestHandler):
             player.set_state(Gst.State.PAUSED)
             with LOCK:
                 STATE['state'] = 'paused'
+                STATE['paused_by'] = 'user'
             self._send({'ok': True})
         elif path == '/resume':
             player.set_state(Gst.State.PLAYING)
             with LOCK:
                 STATE['state'] = 'playing'
+                STATE['paused_by'] = ''
+                STATE['error_streak'] = 0
             self._send({'ok': True})
         elif path == '/stop':
             player.set_state(Gst.State.NULL)
@@ -336,6 +414,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
+    threading.Thread(target=_watch_audio_route, daemon=True).start()
     log('listening on', PORT)
     server.serve_forever()
 

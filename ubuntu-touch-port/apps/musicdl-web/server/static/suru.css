@@ -37,6 +37,19 @@ html, body {
   background: var(--ink);
   background-image: none;          /* 去掉之前的浅色光斑 */
   -webkit-font-smoothing: antialiased;
+  /* 界面是整屏应用，不该被缩放：关掉双击放大与双指捏合，
+     同时禁用 iOS/WebKit 的自动放大字号（文字大小由样式统一控制）。 */
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+}
+
+/* Chromium 在 user-scalable=no 之外仍可能对整屏做缩放，
+   这里把根元素固定住，任何缩放手势都不改变视觉尺寸。 */
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* ---------------- 顶部栏（Suru header） ---------------- */

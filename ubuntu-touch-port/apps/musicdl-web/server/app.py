@@ -670,10 +670,17 @@ def api_playlist_add():
         lyric = getattr(entry['song_info'], 'lyric', None)
         if lyric:
             LIB.save_lyric(token, str(lyric))
-    elif LIB.get(token):
-        added = False      # 已经在库里（播放列表或下载历史）
     else:
-        return jsonify({'error': '曲目已过期，请重新搜索'}), 404
+        # 不在内存 registry 里：可能是「下载历史」里的条目（重启后 token 已失效）。
+        # 以前这里直接返回 added=False，结果从下载历史点「加入播放列表」什么也不做。
+        saved = LIB.get(token)
+        if not saved:
+            return jsonify({'error': '曲目已过期，请重新搜索'}), 404
+        added = LIB.add_playlist(dict(saved))
+        local = LIB.local_path(token)
+        if local:
+            # 把本地路径一起写进播放列表，列表里直接显示「本地」且能离线播
+            LIB.attach_path(token, local, saved.get('size') or 0)
     return jsonify({'added': added, 'library': LIB.snapshot()})
 
 

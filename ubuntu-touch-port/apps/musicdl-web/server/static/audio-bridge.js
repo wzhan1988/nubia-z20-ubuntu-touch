@@ -135,6 +135,8 @@
         self._pos = Number(s.position) || 0;
         self._dur = Number(s.duration) || 0;
         self._state = s.state || 'stopped';
+        // 暂停原因（'bluetooth' = 蓝牙断开自动暂停）：界面据此给一句提示
+        self._pausedBy = s.paused_by || '';
         if (typeof s.volume === 'number') self._vol = s.volume;
         if (s.uri) self._uri = s.uri;
         // 只在真正有播放态时认 token：守护进程已停止时残留的 token 不能覆盖
@@ -160,6 +162,14 @@
         if (s.ended && s.ended !== self._ended) {
           self._ended = s.ended;
           self._emit('ended');
+        }
+        // 守护进程报错（链接失效/解码失败）要暴露出去，否则前端只会看到「卡住不动」
+        var errText = s.error || '';
+        if (errText && errText !== self._lastError) {
+          self._lastError = errText;
+          self._emit('error', { message: errText });
+        } else if (!errText) {
+          self._lastError = '';
         }
         if (self._state === 'playing') self._emit('timeupdate');
       }).catch(function () {

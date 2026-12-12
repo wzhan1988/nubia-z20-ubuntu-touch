@@ -99,10 +99,30 @@ class Library:
         return None
 
     def local_path(self, track_id):
+        '''这条曲目的本地文件（没有则 None）。
+
+        不能只看 `get()` 返回的那一条：同一首歌常常「下载记录里有 path，
+        播放列表里那条却没有」（先下载、之后从下载历史加入播放列表，或者列表
+        条目早于下载完成）。只看一条的话会退回去播**已经过期的远端 URL**，
+        表现就是「下载过的歌播不了」。所以这里按 id、再按「歌名+艺人」兜底。
+        '''
+        if not track_id:
+            return None
         e = self.get(track_id)
         p = (e or {}).get('path')
         if p and os.path.exists(p):
             return p
+        with self._lock:
+            for d in self._data['downloads']:
+                if d.get('id') != track_id:
+                    continue
+                dp = d.get('path')
+                if dp and os.path.exists(dp):
+                    return dp
+        if e:
+            hit = self.find_download(e.get('title'), e.get('artist'))
+            if hit and hit.get('path') and os.path.exists(hit['path']):
+                return hit['path']
         return None
 
     def has_local(self, track_id):
@@ -283,16 +303,30 @@ class Library:
         except OSError:
             pass
 
+    def download_for(self, e):
+        '''找这条曲目对应的下载记录（先按 id，再按歌名+艺人）。没有返回 None。'''
+        e = e or {}
+        eid = e.get('id')
+        with self._lock:
+            for d in self._data['downloads']:
+                if eid and d.get('id') == eid:
+                    return d
+        if e.get('title'):
+            return self.find_download(e.get('title'), e.get('artist'))
+        return None
+
     # ------------------------------------------------------------------ 输出
     def public(self, e):
         '''转成前端统一使用的曲目结构（与搜索结果的 payload 同构）。'''
         e = e or {}
         eid = str(e.get('id') or '')
-        path = e.get('path') if e.get('path') and os.path.exists(e.get('path') or '') else None
+        # 用 local_path 而不是只看自己这条：同一首歌的另一个桶里可能才有文件
+        path = self.local_path(eid) if eid else None
+        dl = self.download_for(e)
         has_cover = bool(self.cover_path(eid)) or bool(e.get('cover_url'))
         has_lyric = bool(e.get('has_lyric')) or \
             bool(eid and os.path.exists(os.path.join(LYRIC_DIR, eid + '.txt')))
-        size = e.get('size')
+        size = e.get('size') or (dl or {}).get('size')
         return {
             'token': e.get('id'),
             'source': e.get('source') or '',
