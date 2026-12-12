@@ -38,4 +38,20 @@ $SSH "$DEVICE" "
   sleep 2
   ls /home/phablet/.local/share/applications/ | grep -i ${PKG##*.}
 "
+echo "==> 桌面文件别名（MPRIS 指示器按 DesktopEntry + .desktop 找应用信息）"
+$SSH "$DEVICE" "
+  cp -f /home/phablet/.local/share/applications/${PKG}_musicdl_${VER}.desktop \
+        /home/phablet/.local/share/applications/${PKG}_musicdl.desktop
+  chown phablet:phablet /home/phablet/.local/share/applications/${PKG}_musicdl.desktop
+  ls /home/phablet/.local/share/applications/ | grep -i ${PKG##*.}
+"
+
+echo "==> 更新播放守护进程（含 MPRIS）并重启"
+$SSH "$DEVICE" "
+  install -m 755 /root/musicdl-build/player-daemon/musicdl-player.py /opt/musicdl/player/musicdl-player.py
+  sudo -u phablet env XDG_RUNTIME_DIR=/run/user/32011 systemctl --user restart musicdl-player.service
+  sleep 3
+  sudo -u phablet env XDG_RUNTIME_DIR=/run/user/32011 systemctl --user is-active musicdl-player.service
+"
+
 echo "==> 完成。启动: $SSH $DEVICE 'sudo -u phablet env HOME=/home/phablet XDG_RUNTIME_DIR=/run/user/32011 lomiri-app-launch ${PKG}_musicdl_${VER}'"

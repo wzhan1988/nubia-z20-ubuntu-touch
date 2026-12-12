@@ -186,6 +186,23 @@ const ICON_ADD = `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5
 const ICON_LIST = `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 const esc = (s) => (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// 曲目展示信息：MPRIS 元数据（状态栏/线控看到的歌名、艺人、封面、时长）
+function trackMeta(t) {
+  if (!t) return {};
+  return {
+    title: t.song_name || '',
+    artist: t.singers || '',
+    album: t.album || '',
+    duration: durSeconds(t.duration),
+  };
+}
+function durSeconds(v) {
+  if (typeof v === 'number' && v > 0) return v;
+  const m = /(\d+):(\d+)(?::(\d+))?/.exec(v || '');
+  if (!m) return 0;
+  return m[3] ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+}
+
 /* ------------------------------------------------------------------ */
 /* library mirror                                                      */
 /* ------------------------------------------------------------------ */
@@ -410,7 +427,8 @@ async function syncDaemonQueue() {
     }).then(res => res.json());
     if (seq !== queueSyncSeq) return;
     items = (r.items || []).map(it => ({
-      token: it.token, uri: it.uri, headers: it.headers || {}
+      token: it.token, uri: it.uri, headers: it.headers || {},
+      meta: trackMeta(tracks.get(it.token))   // 后台切歌时状态栏也能显示正确曲目
     }));
   } catch (e) {
     return;
@@ -462,6 +480,7 @@ async function play(token, opts) {
     audio._headers = r.headers || null;    // 代理专用：远端流要带 UA/Referer
     audio._startAt = seek;                 // 代理专用：第一次 play 的起播位置
     audio._token = token;                  // 代理专用：告诉守护进程当前曲目
+    audio._metaInfo = trackMeta(t);         // 代理专用：状态栏/线控显示的曲目信息
     await audio.play();
     syncDaemonQueue();                     // 锁屏后由守护进程按队列自动切歌
   } catch (err) {

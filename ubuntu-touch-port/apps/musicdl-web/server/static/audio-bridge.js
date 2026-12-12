@@ -39,6 +39,7 @@
     this._state = 'stopped';
     this._vol = 0.75;
     this._meta = false;
+    this._metaInfo = {};          // 展示信息（歌名/艺人/专辑/时长）：给守护进程上报 MPRIS 用
     this._ended = 0;
     this._listeners = {};
     this._timer = null;
@@ -123,7 +124,8 @@
     this._pos = start;
     return call('/play', { uri: this._uri, position: start,
                            headers: this._headers || {},
-                           token: this._token || '' })
+                           token: this._token || '',
+                           meta: this._metaInfo || {} })
       .then(function () {
         self._playedUri = self._uri;
         self._state = 'playing';
