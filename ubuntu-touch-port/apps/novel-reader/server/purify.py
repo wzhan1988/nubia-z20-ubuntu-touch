@@ -37,6 +37,8 @@ _SITE = re.compile(
     r"请记住本站|请牢记本站|首发域名|更新最快|最新章节网|免费阅读|"
     r"[\u4e00-\u9fff]{1,6}(?:中文网|小说网|文学网|阅读网|书城|书屋|书院))")
 _PAGE_TIP = re.compile(r"[（(]本章未完[^）)]{0,24}[）)]")
+_PAGE_MARK = re.compile(r"第\s*[（(]?\s*\d+\s*/\s*\d+\s*[）)]?\s*页")
+_PAGE_ONLY = re.compile(r"^\s*[（(]?\s*\d+\s*/\s*\d+\s*[）)]?\s*$")
 _TAG = re.compile(r"</?[a-zA-Z][^>\n]{0,40}>")
 _ELLIPSIS = re.compile(r"[.．·•]{2,}|…{2,}")
 _DASH = re.compile(r"(?<![0-9])[-—–]{2,}(?![0-9])")
@@ -84,6 +86,7 @@ def _builtin_clean(text):
     text = _DOMAIN.sub("", text)
     text = _SITE.sub("", text)
     text = _PAGE_TIP.sub("", text)
+    text = _PAGE_MARK.sub("", text)
     text = _ELLIPSIS.sub("……", text)
     text = _DASH.sub("——", text)
     text = _FULLWIDTH.sub(_fw_char, text)
@@ -92,6 +95,8 @@ def _builtin_clean(text):
     for raw in text.split("\n"):
         s = raw.strip()
         if not s:
+            continue
+        if _PAGE_ONLY.match(s):
             continue
         if len(s) <= 70 and _AD_LINE.match(s):
             continue

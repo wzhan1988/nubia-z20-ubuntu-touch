@@ -876,10 +876,14 @@ def read_online_chapter(bid, meta, idx):
         raise IndexError("chapter out of range")
     cache_dir = os.path.join(book_dir(bid), "ch")
     cache = os.path.join(cache_dir, "%d.txt" % idx)
+    body = None
     if os.path.isfile(cache):
         with open(cache, "r", encoding="utf-8", errors="replace") as f:
             body = f.read()
-    else:
+        # 旧缓存可能只抓了分页正文的第一页，检测到页标记就重抓
+        if book_sources.content_looks_truncated(body):
+            body = None
+    if body is None:
         src = get_source(meta.get("sourceId") or "")
         if src is None:
             raise ValueError("书源已删除，无法加载网络章节")

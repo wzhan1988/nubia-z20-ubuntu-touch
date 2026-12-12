@@ -42,7 +42,7 @@ MainView {
 
     property bool shelfOpen: false
     property bool tocOpen: false
-    property bool toolbarHidden: false
+    property bool toolbarHidden: true
     property bool searchOpen: false
 
     property var currentBook: null
@@ -124,6 +124,7 @@ MainView {
 
     function openSearch() {
         root.closeDrawers()
+        root.toolbarHidden = true
         root.searchOpen = true
         searchPanel.open()
     }
@@ -165,6 +166,7 @@ MainView {
         if (!book) return
         root.saveProgressNow()
         root.closeDrawers()
+        root.toolbarHidden = true
         root.currentBook = book
         root.currentChapter = -1
         root.totalChapters = 0
@@ -267,6 +269,7 @@ MainView {
 
     function openImport() {
         root.closeDrawers()
+        root.toolbarHidden = true
         importDialog.visible = true
         refreshImportable()
     }

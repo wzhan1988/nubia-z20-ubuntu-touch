@@ -828,6 +828,60 @@ def fetch_toc(source, toc_url):
     return chapters
 
 
+_PAGE_INFO_RE = re.compile(r"第\s*[（(]?\s*(\d+)\s*/\s*(\d+)\s*[）)]?\s*页")
+_PAGE_STANDALONE_RE = re.compile(r"(?:^|>)\s*[（(]\s*(\d+)\s*/\s*(\d+)\s*[）)]\s*(?:<|$)")
+
+
+def page_info(html):
+    """识别「第(1/3)页」这类分页标记，返回 (当前页, 总页数)，没有则 (0, 0)。"""
+    m = _PAGE_INFO_RE.search(html)
+    if not m:
+        m = _PAGE_STANDALONE_RE.search(html)
+    if not m:
+        return 0, 0
+    return int(m.group(1)), int(m.group(2))
+
+
+def content_looks_truncated(text):
+    """缓存正文末尾若还是「第(1/3)页」，说明只抓了第一页，需要重抓。"""
+    m = _PAGE_INFO_RE.search(text)
+    return bool(m and int(m.group(1)) < int(m.group(2)))
+
+
+def _find_next_page(html, page_no):
+    """优先找「下一页」链接；否则找带页号的链接（有些站把下一页写成「下一章」）。"""
+    next_text_hit, page_hit = "", ""
+    for m in re.finditer(r"<a\b[^>]*?href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>",
+                         html, re.I | re.S):
+        href = m.group(1).strip()
+        if not href or href.startswith(("#", "javascript:")) or href == "javascript:;":
+            continue
+        text = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+        if any(k in text for k in ("下一页", "下页", "下一頁")) and not next_text_hit:
+            next_text_hit = href
+        if not page_hit and re.search(r"_%d(?:\.html?|/)$" % (page_no + 1), href):
+            page_hit = href
+    return next_text_hit or page_hit
+
+
+def _synth_next_page(url, page_no):
+    """按 URL 规律拼下一页：_2/、_2.html、page=2。"""
+    sp = urllib.parse.urlsplit(url)
+    path, qs = sp.path, sp.query
+    nxt = page_no + 1
+    if re.search(r"_\d+(\.html?|/)$", path):
+        path = re.sub(r"_\d+(\.html?|/)$", r"_%d\1" % nxt, path)
+    elif path.endswith("/"):
+        path = path[:-1] + "_%d/" % nxt
+    elif re.search(r"\.html?$", path):
+        path = re.sub(r"\.(html?)$", r"_%d.\1" % nxt, path)
+    elif re.search(r"(?:^|&)page=\d+", qs):
+        qs = re.sub(r"(^|&)page=\d+", r"\g<1>page=%d" % nxt, qs)
+    else:
+        return ""
+    return urllib.parse.urlunsplit((sp.scheme, sp.netloc, path, qs, ""))
+
+
 def fetch_content(source, chapter_url):
     rule = source.get("ruleContent") or {}
     content_rule = rule.get("content")
@@ -835,11 +889,18 @@ def fetch_content(source, chapter_url):
         raise RuntimeError("书源缺少正文规则")
     next_rule = rule.get("nextContentUrl") or ""
     parts, visited, url = [], set(), chapter_url
-    for _ in range(5):
-        if url in visited:
+    total_pages, expect, follows = 0, 1, 0
+    for _ in range(12):
+        if not url or url in visited:
             break
         visited.add(url)
         html = http_get(url, source)
+        cur, total = page_info(html)
+        if total > 1:
+            # 已进入分页模式：页号必须连续，避免把「下一章」拼进来
+            if cur != expect:
+                break
+            total_pages = total
         doc = parse_html(html)
         values = apply_rule([doc], content_rule)
         for v in values:
@@ -847,12 +908,22 @@ def fetch_content(source, chapter_url):
                 parts.append(v)
             elif isinstance(v, Node):
                 parts.append(_text_of(v))
-        if not next_rule:
-            break
-        nxt = _first(apply_rule([doc], next_rule))
+
+        if total_pages:
+            if cur >= total_pages:
+                break
+            nxt = _find_next_page(html, cur) or _synth_next_page(url, cur)
+        else:
+            if not next_rule or follows >= 5:
+                break
+            nxt = _first(apply_rule([doc], next_rule))
+            follows += 1
         if not nxt:
             break
         url = _resolve(url, nxt)
+        expect = cur + 1
+        if not total_pages:
+            expect = 0
     text = "\n".join(parts)
     if not text.strip():
         raise RuntimeError("没有解析到正文")
@@ -863,6 +934,7 @@ def clean_content(text):
     text = _html_to_text(text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("\u3000", " ")
+    text = _PAGE_INFO_RE.sub("", text)
     lines = []
     for line in text.split("\n"):
         line = re.sub(r"[ \t\u00a0]+", " ", line).strip()
