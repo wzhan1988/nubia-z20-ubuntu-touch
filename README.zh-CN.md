@@ -59,6 +59,8 @@
 ├── LICENSE                       # 原创代码许可证（MIT）
 ├── NOTICE.md                     # 第三方组件与许可证摘要（英文）
 ├── NOTICE.zh-CN.md               # 第三方组件与许可证摘要（中文）
+├── DEVLOG.md                     # 工程日志索引：铁律、已确认事实、死路清单（中文）
+├── devlog/                       # 每日变更与执行日志 YYYY-MM-DD.md（中文）
 ├── docs/
 │   ├── IMPLEMENTATION.md         # 完整实现过程（英文）
 │   ├── IMPLEMENTATION.zh-CN.md   # 完整实现过程（中文）
@@ -94,6 +96,8 @@
 | [docs/SOURCES.zh-CN.md](docs/SOURCES.zh-CN.md) | 上游项目、版本、许可证、固件与数据来源、合规说明 |
 | [ubuntu-touch-port/BOOT-CHAIN.zh-CN.md](ubuntu-touch-port/BOOT-CHAIN.zh-CN.md) | SM8150 启动链取证、ramdisk/system-as-root 结论 |
 | [ubuntu-touch-port/qtmir-build-plan.zh-CN.md](ubuntu-touch-port/qtmir-build-plan.zh-CN.md) | qtmir 显示配置补丁的三次尝试与回滚 |
+| [DEVLOG.md](DEVLOG.md) | 原始工程日志索引：铁律、已确认事实、死路清单、当前状态、日期索引 |
+| [devlog/](devlog) | 每日变更与执行日志，含失败尝试与回滚记录 |
 
 ## 复现概览
 

@@ -63,6 +63,8 @@ your own screenshots.
 ├── LICENSE                       # License for original code (MIT)
 ├── NOTICE.md                     # Third-party components and licenses (English)
 ├── NOTICE.zh-CN.md               # Third-party components and licenses (Chinese)
+├── DEVLOG.md                     # Engineering log index: ground rules, confirmed facts, dead ends (Chinese)
+├── devlog/                       # Daily change and execution logs, YYYY-MM-DD.md (Chinese)
 ├── docs/
 │   ├── IMPLEMENTATION.md         # Complete implementation write-up (English)
 │   ├── IMPLEMENTATION.zh-CN.md   # Complete implementation write-up (Chinese)
@@ -98,6 +100,8 @@ your own screenshots.
 | [docs/SOURCES.md](docs/SOURCES.md) | Upstream projects, versions, licenses, firmware and data sources, compliance notes |
 | [ubuntu-touch-port/BOOT-CHAIN.md](ubuntu-touch-port/BOOT-CHAIN.md) | SM8150 boot chain forensics, ramdisk/system-as-root conclusions |
 | [ubuntu-touch-port/qtmir-build-plan.md](ubuntu-touch-port/qtmir-build-plan.md) | Three attempts at the qtmir display configuration patch and the rollback |
+| [DEVLOG.md](DEVLOG.md) | Raw engineering log (Chinese): ground rules, confirmed facts, dead ends, current state, date index |
+| [devlog/](devlog) | Daily change and execution logs (Chinese), including failed attempts and rollbacks |
 
 ## Reproduction overview
 
