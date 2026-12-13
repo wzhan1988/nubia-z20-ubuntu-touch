@@ -7,7 +7,7 @@
 set -euo pipefail
 
 # 设备地址与私钥都可用环境变量覆盖（默认值是脱敏后的占位地址）：
-#   DEVICE_HOST=root@192.168.5.77 SSH_KEY=~/.ssh/id_z20vm ./install-player-daemon.sh
+#   DEVICE_HOST=root@192.0.2.10 SSH_KEY=~/.ssh/id_z20vm ./install-player-daemon.sh
 KEY="${SSH_KEY:-$HOME/.ssh/id_z20}"
 DEVICE="${1:-${DEVICE_HOST:-root@192.0.2.10}}"
 SSH="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"

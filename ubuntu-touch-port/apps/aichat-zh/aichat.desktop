@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=AI 聊天
+Exec=qmlscene %U qml/Main.qml
+Icon=assets/AIChat.png
+Terminal=false
+Type=Application
+X-Lomiri-Touch=true

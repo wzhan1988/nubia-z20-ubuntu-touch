@@ -1,0 +1,105 @@
+# AIChat Configuration Example
+#
+# Provider types:
+#   openai           - Direct connection to OpenAI API
+#   claude           - Direct connection to Anthropic Claude API
+#   gemini           - Direct connection to Google Gemini API
+#   azure-openai     - Azure-hosted OpenAI models
+#   openai-compatible - Any server with an OpenAI-compatible API, including:
+#                       Ollama, RouteLLM, LiteLLM, vLLM, Perplexity, etc.
+#
+# Note: Model parameters are examples and may need adjusting for your setup.
+
+model: ollama
+temperature: 0.12
+top_p: 0.8
+clients:
+
+# -- Ollama server (openai-compatible) -----------------------------------------
+# An Ollama server can host models from many suppliers (Meta, Google,
+# DeepSeek, proxied Claude/OpenAI, etc.) behind a single endpoint.
+- type: openai-compatible
+  name: ollama
+  api_base: http://YOUR_OLLAMA_SERVER_IP:11434/v1
+  models:
+  - name: llama3.3:70b
+    max_input_tokens: 128000
+    max_output_tokens: 24000
+    supports_function_calling: true
+  - name: deepseek-r1:70b
+    max_input_tokens: 248000
+    max_output_tokens: 24000
+    supports_function_calling: true
+  - name: gemma3:27b-it-qat
+    max_input_tokens: 64000
+    max_output_tokens: 24000
+    supports_function_calling: true
+  - name: nemotron-mini:latest
+    max_input_tokens: 64000
+    max_output_tokens: 24000
+    supports_function_calling: true
+  - name: mxbai-embed-large
+    type: embedding
+    default_chunk_size: 1500
+    max_batch_size: 100
+
+# -- OpenRouter (openai-compatible) ---------------------------------------------
+# OpenRouter gives you access to most major providers (OpenAI, Claude, Gemini,
+# and more) through a single endpoint and API key.
+#- type: openai-compatible
+#  name: openrouter
+#  api_base: https://openrouter.ai/api/v1/
+#  api_key: YOUR_OPENROUTER_API_KEY_HERE
+#  models:
+#  - name: openai/gpt-4.1
+#    max_input_tokens: 128000
+#    max_output_tokens: 8192
+
+# -- Anthropic Claude (native) -------------------------------------------------
+- type: claude
+  api_key: YOUR_CLAUDE_API_KEY_HERE
+  models:
+  - name: claude-sonnet-4-20250514
+    max_input_tokens: 200000
+    max_output_tokens: 8192
+    require_max_tokens: true
+    input_price: 3
+    output_price: 15
+    supports_vision: true
+    supports_function_calling: true
+  - name: claude-sonnet-3-20250511
+    max_input_tokens: 200000
+    max_output_tokens: 8192
+    require_max_tokens: true
+    input_price: 3
+    output_price: 15
+    supports_vision: true
+    supports_function_calling: true
+
+# -- OpenAI (native) -----------------------------------------------------------
+- type: openai
+  api_key: YOUR_OPENAI_API_KEY_HERE
+  models:
+  - name: gpt-4.1-nano
+    max_input_tokens: 200000
+    max_output_tokens: 8192
+    require_max_tokens: true
+    supports_vision: true
+
+# -- Google Gemini (native) ----------------------------------------------------
+#- type: gemini
+#  api_key: YOUR_GEMINI_API_KEY_HERE
+#  models:
+#  - name: gemini-2.0-flash
+#    max_input_tokens: 1048576
+#    max_output_tokens: 8192
+#    supports_vision: true
+
+# -- Azure OpenAI --------------------------------------------------------------
+#- type: azure-openai
+#  api_base: https://YOUR_RESOURCE.openai.azure.com
+#  api_key: YOUR_AZURE_API_KEY_HERE
+#  models:
+#  - name: gpt-4
+#    max_input_tokens: 128000
+#    max_output_tokens: 8192

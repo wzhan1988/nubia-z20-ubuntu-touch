@@ -6,7 +6,7 @@ MainView {
     id: root
     applicationName: "com.example.musicdl"
     // 与网页底色一致：万一网页还没画上，露出的也是同一种浅色，不会出现色块
-    backgroundColor: "#eef6fb"
+    backgroundColor: "#F4F1EC"
     width: units.gu(50)
     height: units.gu(90)
     anchorToKeyboard: false
@@ -28,7 +28,7 @@ MainView {
         anchors.fill: parent
         url: root.backendUrl
         zoomFactor: 2.0
-        backgroundColor: "#eef6fb"
+        backgroundColor: "#F4F1EC"
 
         settings.javascriptEnabled: true
         settings.localStorageEnabled: true
@@ -59,8 +59,8 @@ MainView {
     Rectangle {
         id: loadingOverlay
         anchors.fill: parent
-        // 与网页底色一致：启动阶段不出现黑屏，只有浅色底 + 图标
-        color: "#eef6fb"
+        // 与网页底色一致：启动阶段不出现黑屏，只有同色底 + 图标
+        color: "#F4F1EC"
         visible: true
 
         Column {

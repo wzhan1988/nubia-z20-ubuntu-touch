@@ -1,0 +1,10 @@
+{
+    "share": [
+        "pictures",
+        "text"
+    ],
+    "destination": [
+        "pictures",
+        "text"
+    ]
+}

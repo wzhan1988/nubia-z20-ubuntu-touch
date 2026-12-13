@@ -1,0 +1,18 @@
+{
+    "architecture": "arm64",
+    "description": "界面已汉化的 AI 聊天应用，可连接多种 AI 服务商（OpenAI、Claude、Gemini、Azure OpenAI、Ollama 等），支持助手/代理、工具调用与聊天记录。需要自备 API 密钥。",
+    "framework": "ubuntu-sdk-20.04.1",
+    "hooks": {
+        "aichat": {
+            "apparmor": "aichat.apparmor",
+            "content-hub": "aichat-contenthub.json",
+            "desktop": "aichat.desktop"
+        }
+    },
+    "icon": "assets/AIChat.png",
+    "installed-size": "10851",
+    "maintainer": "Jack MacDougal <jackmac@fabici.ca>",
+    "name": "aichat",
+    "title": "AI 聊天",
+    "version": "1.0.10"
+}

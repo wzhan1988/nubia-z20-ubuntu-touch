@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # 设备地址与私钥都可用环境变量覆盖（默认值是脱敏后的占位地址）：
-#   DEVICE_HOST=root@192.168.5.77 SSH_KEY=~/.ssh/id_z20vm ./deploy.sh
+#   DEVICE_HOST=root@192.0.2.10 SSH_KEY=~/.ssh/id_z20vm ./deploy.sh
 KEY="${SSH_KEY:-$HOME/.ssh/id_z20}"
 DEVICE="${1:-${DEVICE_HOST:-root@192.0.2.10}}"
 SSH="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
@@ -39,9 +39,13 @@ $SSH "$DEVICE" "
   ls /home/phablet/.local/share/applications/ | grep -i ${PKG##*.}
 "
 echo "==> 桌面文件别名（MPRIS 指示器按 DesktopEntry + .desktop 找应用信息）"
+# 别名仅供指示器按文件名读取信息，必须加 NoDisplay=true，
+# 否则 Lomiri 应用列表会把它当成第二个「声轨」图标。
 $SSH "$DEVICE" "
   cp -f /home/phablet/.local/share/applications/${PKG}_musicdl_${VER}.desktop \
         /home/phablet/.local/share/applications/${PKG}_musicdl.desktop
+  grep -q '^NoDisplay=true' /home/phablet/.local/share/applications/${PKG}_musicdl.desktop \
+    || echo 'NoDisplay=true' >> /home/phablet/.local/share/applications/${PKG}_musicdl.desktop
   chown phablet:phablet /home/phablet/.local/share/applications/${PKG}_musicdl.desktop
   ls /home/phablet/.local/share/applications/ | grep -i ${PKG##*.}
 "

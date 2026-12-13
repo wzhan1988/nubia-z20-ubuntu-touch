@@ -4,137 +4,158 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>声轨 · Soundtrack</title>
-<link rel="stylesheet" href="/static/style.css?v=53">
-<link rel="stylesheet" href="/static/ut.css?v=53">
-<link rel="stylesheet" href="/static/ut-player.css?v=53">
-<link rel="stylesheet" href="/static/suru.css?v=53">
-<link rel="stylesheet" href="/static/ut-lib.css?v=53">
+<link rel="stylesheet" href="/static/ipod.css?v=60">
 </head>
-<body>
-<div class="grain"></div>
+<body data-body="white" data-wheel="white">
+<main class="stage">
+  <div class="device" id="device">
+    <div class="screen-frame">
+      <div class="screen" id="screen" data-view="menu">
+        <div class="statusbar">
+          <span class="sb-state" id="sbState" hidden>
+            <svg viewBox="0 0 24 24" width="9" height="9"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+          </span>
+          <span class="sb-title" id="sbTitle">声轨</span>
+        </div>
 
-<header class="topbar">
-  <div class="brand">
-    <div class="brand-mark" id="brandMark">
-      <span></span><span></span><span></span><span></span><span></span>
+        <div class="views">
+          <!-- 主菜单 -->
+          <section class="view view-menu active" data-view="menu">
+            <ul class="menu-list" id="menuList"></ul>
+            <div class="menu-foot">滚轮浏览 · 中间键确定</div>
+          </section>
+
+          <!-- 音乐 / 搜索 -->
+          <section class="view view-music" data-view="music">
+            <form class="searchbar" id="searchForm" autocomplete="off">
+              <svg viewBox="0 0 24 24" width="14" height="14"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="searchInput" type="text" placeholder="搜索歌曲、歌手" spellcheck="false">
+              <button type="submit" id="searchBtn">搜索</button>
+            </form>
+            <div class="list-status" id="searchStatus"></div>
+            <ul class="track-list" id="results"></ul>
+            <div class="results-head" id="resultsHead" hidden></div>
+            <div class="placeholder" id="placeholder">
+              <div class="placeholder-viz"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              <h2>从一句歌词开始</h2>
+              <p>输入关键词，点「搜索」开始</p>
+            </div>
+          </section>
+
+          <!-- 播放列表 -->
+          <section class="view view-pl" data-view="playlist">
+            <div class="view-head">
+              <span class="vh-label" id="plCount">播放列表</span>
+              <button class="head-btn ghost" id="plClear" type="button">清空</button>
+              <button class="head-btn" id="plPlayAll" type="button">全部播放</button>
+            </div>
+            <ul class="lib-list" id="plList"></ul>
+          </section>
+
+          <!-- 封面墙 -->
+          <section class="view view-cf" data-view="coverflow">
+            <div class="cf-stage" id="cfStage"></div>
+            <div class="cf-meta">
+              <div class="cf-album" id="cfAlbum">封面墙</div>
+              <div class="cf-artist" id="cfArtist">搜索后，封面会在这里排开</div>
+            </div>
+          </section>
+
+          <!-- 正在播放 -->
+          <section class="view view-np" data-view="nowplaying">
+            <div class="np-bg" id="npBg"></div>
+            <div class="np-scrim"></div>
+            <div class="np-content">
+              <div class="np-head">
+                <div class="np-title" id="npTitle">未在播放</div>
+                <div class="np-artist" id="npArtist">从音乐里选一首</div>
+              </div>
+              <div class="np-mid">
+                <div class="np-cover" id="npCover"><div class="np-cover-fallback">♪</div></div>
+                <div class="np-paused">
+                  <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 6l9 6-9 6z" fill="currentColor"/></svg>
+                </div>
+              </div>
+              <div class="np-bottom">
+                <div class="np-lyric" id="npLyric"></div>
+                <canvas class="np-wave" id="npWave"></canvas>
+                <div class="np-progress" id="seekTrack">
+                  <div class="np-progress-fill" id="seekFill"></div>
+                  <div class="np-progress-knob" id="seekKnob"></div>
+                </div>
+                <div class="np-times"><span id="curTime">0:00</span><span id="durTime">0:00</span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 歌词 -->
+          <section class="view view-lyrics" data-view="lyrics">
+            <div class="lyrics-scroll" id="lyricsScroll"><div class="empty">先播放一首歌</div></div>
+          </section>
+
+          <!-- 下载 -->
+          <section class="view view-dl" data-view="downloads">
+            <ul class="dl-list" id="dlList"></ul>
+            <div class="list-sect" id="dlHead">已下载</div>
+            <ul class="lib-list" id="dlHistory"></ul>
+          </section>
+
+          <!-- 播放记录 -->
+          <section class="view view-hist" data-view="history">
+            <div class="view-head">
+              <span class="vh-label" id="histCount">播放记录</span>
+              <button class="head-btn" id="histClear" type="button">清空</button>
+            </div>
+            <ul class="lib-list" id="histList"></ul>
+          </section>
+
+          <!-- 主题 -->
+          <section class="view view-theme" data-view="theme">
+            <div class="theme-rows" id="themeRows"></div>
+          </section>
+
+          <!-- 音乐源 -->
+          <section class="view view-sources" data-view="sources">
+            <div class="chips" id="chips"></div>
+            <div class="source-note">搜索时会同时查询已启用的音乐源，至少保留一个</div>
+          </section>
+        </div>
+      </div>
     </div>
-    <div class="brand-text">
-      <h1>声轨</h1>
-      <p>Soundtrack · powered by musicdl</p>
+
+    <!-- 点击轮 -->
+    <div class="wheel" id="wheel" aria-label="点击轮">
+      <span class="wheel-label wl-menu">MENU</span>
+      <span class="wheel-label wl-prev">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M11 6v12L3 12zM21 6v12l-8-6z" fill="currentColor"/></svg>
+      </span>
+      <span class="wheel-label wl-next">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M13 6v12l8-6zM3 6v12l8-6z" fill="currentColor"/></svg>
+      </span>
+      <span class="wheel-label wl-play">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 5v14l8-7z" fill="currentColor"/><path d="M16 5h2v14h-2z" fill="currentColor"/></svg>
+      </span>
+      <button class="wheel-center" id="wheelCenter" aria-label="确定"></button>
     </div>
-  </div>
-
-  <form class="search" id="searchForm" autocomplete="off">
-    <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    <input id="searchInput" type="text" placeholder="搜索歌曲、艺人…" spellcheck="false">
-    <button type="submit" id="searchBtn">搜索</button>
-  </form>
-</header>
-
-<div class="sourcebar">
-  <span class="sourcebar-label">音乐源</span>
-  <div class="chips" id="chips"></div>
-  <span class="sourcebar-hint" id="searchStatus"></span>
-</div>
-
-<main class="results-wrap">
-  <div class="results-head" id="resultsHead" hidden>
-    <span class="col col-cover"></span>
-    <span class="col col-title">曲目</span>
-    <span class="col col-album">专辑</span>
-    <span class="col col-dur">时长</span>
-    <span class="col col-size">大小</span>
-    <span class="col col-src">来源</span>
-    <span class="col col-act"></span>
-  </div>
-  <ul class="results" id="results"></ul>
-
-  <div class="placeholder" id="placeholder">
-    <div class="placeholder-viz">
-      <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-    </div>
-    <h2>从一句歌词开始</h2>
-    <p>输入关键词，结果会随搜索逐条浮现 —— 不必等待整页加载。</p>
   </div>
 </main>
 
-<!-- Library drawer: 播放列表 / 已下载 / 播放记录 -->
-<aside class="lib-drawer" id="libDrawer">
-  <div class="lib-head">
-    <div class="lib-tabs" id="libTabs">
-      <button class="lib-tab on" data-tab="playlist" type="button">播放列表</button>
-      <button class="lib-tab" data-tab="downloads" type="button">已下载</button>
-      <button class="lib-tab" data-tab="history" type="button">播放记录</button>
-    </div>
-    <button class="lib-close" id="libClose" type="button" aria-label="关闭">✕</button>
-  </div>
-
-  <div class="lib-body">
-    <section class="lib-pane on" data-pane="playlist">
-      <div class="lib-actions">
-        <button class="lib-pill" id="plPlayAll" type="button">播放全部</button>
-        <span class="lib-count" id="plCount"></span>
-        <button class="lib-pill ghost" id="plClear" type="button">清空</button>
-      </div>
-      <ul class="lib-list" id="plList"></ul>
-    </section>
-
-    <section class="lib-pane" data-pane="downloads">
-      <ul class="lib-list" id="dlList"></ul>
-      <div class="lib-sect" id="dlHistHead" hidden>下载历史</div>
-      <ul class="lib-list" id="dlHist"></ul>
-    </section>
-
-    <section class="lib-pane" data-pane="history">
-      <div class="lib-actions">
-        <span class="lib-count" id="histCount"></span>
-        <button class="lib-pill ghost" id="histClear" type="button">清空记录</button>
-      </div>
-      <ul class="lib-list" id="histList"></ul>
-    </section>
-  </div>
-</aside>
-
-<!-- Now playing bar -->
-<footer class="player" id="player" data-empty="true">
-  <div class="np-meta">
-    <div class="np-cover" id="npCover"><div class="np-cover-fallback">♪</div></div>
-    <div class="np-text">
-      <div class="np-title" id="npTitle">未在播放</div>
-      <div class="np-artist" id="npArtist">选择一首歌开始</div>
-    </div>
-  </div>
-
-  <div class="np-center">
-    <div class="transport">
-      <button id="prevBtn" class="t-btn" aria-label="上一首"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 5v14M19 5L9 12l10 7z" fill="currentColor"/></svg></button>
-      <button id="playBtn" class="t-btn play" aria-label="播放/暂停">
-        <svg class="ic-play" viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
-        <svg class="ic-pause" viewBox="0 0 24 24" width="22" height="22" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
-      </button>
-      <button id="nextBtn" class="t-btn" aria-label="下一首"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M17 5v14M5 5l10 7L5 19z" fill="currentColor"/></svg></button>
-    </div>
-    <div class="seek">
-      <span class="time" id="curTime">0:00</span>
-      <div class="seek-track" id="seekTrack"><div class="seek-fill" id="seekFill"></div><div class="seek-knob" id="seekKnob"></div></div>
-      <span class="time" id="durTime">0:00</span>
-    </div>
-  </div>
-
-  <div class="np-right">
-    <canvas class="viz" id="viz" width="220" height="44"></canvas>
-    <div class="vol">
-      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor"/></svg>
-      <div class="vol-track" id="volTrack"><div class="vol-fill" id="volFill"></div></div>
-    </div>
-  </div>
+<!-- 隐藏的播放控件：app.js 引擎所需的按钮 / 进度 / 音量，真实交互由转盘与播放页驱动 -->
+<footer id="player" data-empty="true" aria-hidden="true">
+  <button id="prevBtn" type="button"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 5v14M19 5L9 12l10 7z" fill="currentColor"/></svg></button>
+  <button id="playBtn" type="button">
+    <svg class="ic-play" viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+    <svg class="ic-pause" viewBox="0 0 24 24" width="22" height="22" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+  </button>
+  <button id="nextBtn" type="button"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M17 5v14M5 5l10 7L5 19z" fill="currentColor"/></svg></button>
+  <div id="volTrack"><div id="volFill"></div></div>
+  <canvas id="viz" width="220" height="44"></canvas>
 </footer>
 
 <audio id="audio" crossorigin="anonymous"></audio>
 <div class="toast" id="toast"></div>
-<script src="/static/audio-bridge.js?v=53"></script>
-<script src="/static/app.js?v=53"></script>
-<script src="/static/ut-player.js?v=53"></script>
-<script src="/static/ut-lib.js?v=53"></script>
+<script src="/static/audio-bridge.js?v=60"></script>
+<script src="/static/app.js?v=60"></script>
+<script src="/static/ipod.js?v=60"></script>
 </body>
 </html>
