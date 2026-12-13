@@ -30,7 +30,8 @@
 
 | 日期 | 文件 | 主要内容 |
 | --- | --- | --- |
-| 2026-12-12 | `devlog/2026-12-12.md` | **声轨（musicdl）修四个 bug：①已下载却播不了（根因 `Library.get()` 先命中播放列表那条、无 `path` → 回退到过期远端 URL；`local_path` 改跨桶兜底 + `playlist/add` 支持从下载历史加入并带 `path`）②禁用页面缩放 ③播放失败自动跳下一首（守护进程 `ERROR` 按队列前进 + 前端兜底）④蓝牙断开自动暂停（守护进程轮询 `pactl` sink，`bluez` 消失即暂停）**；包名改为 `com.example.musicdl` 并清掉旧包；**接 MPRIS（守护进程注册 `org.mpris.MediaPlayer2.musicdl`）→ 状态栏显示封面/歌名/三键、耳机与蓝牙线控可控；锁屏不显示（greeter 没有 MPRIS 消费方）** |
+| 2026-12-13 | `devlog/2026-12-13.md` | **AIChat 简体中文版（`apps/aichat-zh/`）：375 处 `i18n.tr()` 文案内联汉化（282 条唯一串）+ 后端可见报错汉化 + 桌面名「AI 聊天」；沿用原包名 `aichat`（配置/聊天记录保留），版本 `1.0.10`；踩到「版本号带 `+` 导致 lomiri-app-launch 拒绝启动」「重装会丢随包 `bin/aichat`」两个坑；gettext 探针证明本机 `i18n` 只查系统 locale 目录、不看 click 包内 `share/locale`** |
+| 2026-12-12 | `devlog/2026-12-12.md` | **声轨（musicdl）修四个 bug：①已下载却播不了（根因 `Library.get()` 先命中播放列表那条、无 `path` → 回退到过期远端 URL；`local_path` 改跨桶兜底 + `playlist/add` 支持从下载历史加入并带 `path`）②禁用页面缩放 ③播放失败自动跳下一首（守护进程 `ERROR` 按队列前进 + 前端兜底）④蓝牙断开自动暂停（守护进程轮询 `pactl` sink，`bluez` 消失即暂停）**；包名改为 `com.example.musicdl` 并清掉旧包；**接 MPRIS（守护进程注册 `org.mpris.MediaPlayer2.musicdl`）→ 状态栏显示封面/歌名/三键、耳机与蓝牙线控可控；锁屏不显示（greeter 没有 MPRIS 消费方）**；**修自带笔记闪退（`libevernoteplugin.so` 在 glibc 2.39 懒绑定下 GOT 被写成非法地址，给 `lomiri-notes-app-migrate.py` 注入 `LD_BIND_NOW=1`，见 §0.14）** |
 | 2026-12-11 | `devlog/2026-12-11.md` | qtmir 显示配置补丁的三次尝试与回滚；恢复 PIN 解锁（移除 nopasswdlogin）；**声轨（musicdl）已下载去重、改名与移除黑底启动提示（11:45）**；**新增 click 应用「小说阅读器」`com.example.novel`（本地 TXT 阅读，后端用 systemd-run 脱离应用 cgroup，12:50）**；**阅读器改单栏分页 + 左右翻页、加书源导入与在线搜索（15:10，17:50 验收）；翻页动画优化为跟手拖动 + 接缝投影 + 章节淡入（18:00）；导入 tickmao/Novel 384 个 legado 书源并支持单书源搜索、搜索结果流式加载、搜索框下状态行与 20s 超时兜底（18:30）；新增「精准」搜索开关（18:37）；书源链接一键导入（20:50）；搜索改为全部启用书源并发、可随时停止、无总时限，设备书源 1912（21:45）；工具栏加目录按钮、修复倒序与重复目录（12-12 06:20）；正文段落首行缩进（12-12 06:25）；目录一键置顶（12-12 06:28）；修复切书进度丢失（12-12 06:31）；搜索加入后台化/失败不跳转/加载防闪旧书（12-12 06:41）；正文净化规则（12-12 06:59）；书源分页章节自动合并（`第(1/3)页` 抓全后续页，12-12 07:50）；阅读页默认全屏 + 点中间浮动菜单（12-12 19:10）；后台预抓下一章消除末页卡顿（12-12 19:25）；切章加载提示改为超时才显示（12-12 19:40）**；**新增「互传」局域网应用：UT click 应用（`com.example.lanshare`）+ 鸿蒙 ArkTS 工程，UDP 广播发现 / 双向配对 / 文字 / 图片 / 文件（24MB 实测）双端联调通过（19:45）；消息支持长按选择复制** |
 | 2026-12-10 | `devlog/2026-12-10.md` | **通话上行麦克风修复（`voice-dmic-ef`→AMIC，真机验证通）；录音全零修复（policy `primary input` 补 Built-In Mic，MAXABS 204→15418）；重启/乱 restart 后通话音频被拆的排障与教训；指纹 biometryd 修复（启动竞态 + AppArmor 崩溃）；运营商名称中文化（CMCC→中国移动，LD_PRELOAD 微补丁 §0.12）；电源键锁屏修复（phablet 在 `nopasswdlogin` 组导致 `CanLock()=false`，§0.13）**；musicdl 顶部空白修复（根因是 Page 额外预留 units.gu(4)=126px）+ 静态缓存 no-cache + 字号/图标放大；界面改为 Suru/Lomiri 设计语言；**播放器加持久化库（播放列表/下载历史/播放记录，点歌自动入列、本地播放、冷启动续播）** |
 | 2026-12-09 | `devlog/2026-12-09.md` | musicdl Web 播放器；冷启动自动进桌面固化；屏幕键盘修复；电话呼出与通话音频；ofono binder 修复 |
@@ -72,7 +73,7 @@
 | --- | --- |
 | 显示：主屏 1080x2340 正常、副屏黑、单屏模式 | 本地编译的 `libqt5mir1server.so.1`（nubia 单屏补丁，备份 `/root/libqt5mir1server.so.1.bak-*`）+ `z20-panel-guard` |
 | 双屏触摸、自动旋转、亮度（含自动亮度） | qtmir 补丁 / udev / 面板守护脚本 / `ut-backlight-fix`（repowerd 背光 symlink）/ `z20-brightness-check` |
-| 音频：扬声器、耳机、通话下行、**通话上行（AMIC）** | `z20-audio-setup`、PA 自检 + 开机 watchdog、`/vendor/etc/mixer_paths_tavil.xml` 的 `voice-dmic-ef`→AMIC 补丁（2026-12-10 验证） |
+| 音频：扬声器、耳机、通话下行、**通话上行（AMIC）**、系统音量（软件音量） | `z20-audio-setup`、PA 自检 + 开机 watchdog、`/vendor/etc/mixer_paths_tavil.xml` 的 `voice-dmic-ef`→AMIC 补丁（2026-12-10 验证）、`/etc/systemd/user/pulseaudio.service.d/z20-voice.conf` 的 `hw_volume=false`（2026-12-13，见 §0.15） |
 | 蓝牙、振动、WiFi、相机取景 | 见 `devlog/2026-12-08.md` |
 | 应用列表与 click 应用启动、屏幕键盘 | Lomiri 会话配置（用户级） |
 | 电话呼出/接通（ofono + binder radio HAL） | ofono 配置，见 `devlog/2026-12-09.md` |
@@ -496,6 +497,58 @@ gpasswd -a phablet nopasswdlogin   # 立即恢复旧行为（无需重启；CanL
 - 不要用 `dm-tool lock` / `loginctl lock-session` 验证锁屏：本机 lightdm 独立 greeter 会话黑屏（旧结论，见 `devlog/2026-12-10.md` 07:2x）。
 - 不要把 phablet 重新加回 `nopasswdlogin`（会再次导致电源键无法锁屏）。
 - 调 `SecurityPrivacy`（PIN 长度等）时注意 `EnableFingerprintIdentification=true`，改登录凭据前先确认用户知道 PIN。
+
+## 0.14 自带笔记（notes.ubports）打开闪退（2026-12-12 修复并验证）
+
+**现象**：桌面打开「笔记」立即闪退；`journalctl` 显示 `status=11/SEGV`，没有任何 QML 报错。
+
+**根因**：包内私有插件
+`/usr/share/click/preinstalled/notes.ubports/1.0.2/lib/aarch64-linux-gnu/Evernote/libevernoteplugin.so`
+是 20.04（GCC 9.4）产物，在 24.04 glibc 2.39 的 AArch64 **PLT 懒绑定**下，所有
+`JUMP_SLOT` GOT 项被写成非法地址 `0x500014fad8201474`；插件静态初始化第一次调用
+`__cxa_atexit@plt` 即跳到未映射地址崩溃。与 Qt、显示平台、AppArmor/SELinux 均无关
+（`QT_QPA_PLATFORM=offscreen` 同样崩；`ctypes.CDLL(RTLD_NOW)` 正常、`RTLD_LAZY` 必崩）。
+
+**修复（仅影响该应用）**：在 click 包 Exec 首跳
+`/usr/share/click/preinstalled/notes.ubports/1.0.2/lomiri-notes-app-migrate.py` 的
+`os.execvp` 前注入：
+
+```python
+os.environ["LD_BIND_NOW"] = "1"
+```
+
+**验证**：`offscreen` 与 `ubuntumirclient` 两种平台、走 `.desktop` 同款 Exec 链均完整启动
+（NotesStore 加载 / NotesPage 渲染 / PushClient 初始化），无 SEGV。详见 `devlog/2026-12-12.md`。
+
+**注意**：
+- 未采用 `systemctl --user set-environment LD_BIND_NOW=1` 的全局方案（会影响所有 click 应用），
+  只给笔记单应用注入。
+- click 包升级/重装会覆盖 `lomiri-notes-app-migrate.py`，升级后需重打本补丁。
+- 同一插件也被 `push-helper` 与 Evernote 账户插件加载；若后续出现推送/添加 Evernote 账户崩溃，
+  优先怀疑同一根因，按相同思路对该入口注入 `LD_BIND_NOW=1`。
+
+## 0.15 系统音量 0 仍出声（2026-12-13 修复并真机验证）
+
+**现象**：系统音量调到 0，音乐播放器仍满音量出声。
+
+**根因**：msmnile QCOM Audio HAL 对 PCM 输出的 `out_set_volume` 只打印/返回 0，
+不写任何 mixer 控件（`RX* Digital Volume` 恒 84=0dB）。`droid-sink` 的硬件音量 probe
+只看返回值，误判支持 → PA 走 `Using hardware volume control`，音量只改内部状态，
+输出始终 0dB，音量 0 无效。
+
+**修复**：`/etc/systemd/user/pulseaudio.service.d/z20-voice.conf` 改为
+`Environment="PULSE_MODULES_DROID_EXTRA_CARD_ARGS=realcall=true hw_volume=false"`，
+重启 PA 后日志出现 `Forcing software volume control with sink.primary_output`，
+sink Flags 变为 `HARDWARE DECIBEL_VOLUME LATENCY`（无 `HW_VOLUME_CTRL`）。
+
+**验证**：播放铃声中录 `sink.primary_output.monitor` 3s，音量 100% → `MAXABS=32768`，
+音量 0% → `MAXABS=0`（完全静音）。
+
+**注意**：
+- 不要再把 `hw_volume=false` 去掉，否则回到「音量 0 仍出声」。
+- 改后系统音量是 PA 软件音量；蓝牙 A2DP 走独立 bluez sink，通话不走 PA，均不受影响。
+- PA 重启会断开正在播放应用的音频连接，重开应用即可。
+- 回滚：恢复 `/root/z20-voice.conf.bak-z20vol` 后重启 PA。
 
 ## 1. 目标与定位
 
